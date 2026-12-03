@@ -164,23 +164,43 @@ function editorFor(card, config) {
   return wrap;
 }
 
-// ?shot shows a few cards only, for taking the README screenshot.
-const shot = location.search.includes("shot");
+// ?shot=<name> shows one small set of cards, for taking README screenshots.
+const shot = new URLSearchParams(location.search).get("shot");
 let first;
-if (shot) {
+if (shot !== null) {
   document.querySelectorAll("h1, p.lead, #log").forEach((n) => n.remove());
   grid.style.cssText = "grid-template-columns: repeat(3, 300px); justify-content: center";
-  states["media_player.patio"].attributes.app_name = "Demo Music";
+  // Each layout is three columns; a column is one config or a list of them.
+  const LAYOUTS = {
+    hero: [
+      { entity: "media_player.living_room" },
+      { entity: "media_player.kitchen", show_volume: true },
+      [{ entity: "media_player.patio", compact: true }, { entity: "media_player.den", compact: true }],
+    ],
+    picker: [
+      { entity: "media_player.patio" },
+      { entity: "media_player.den" },
+      { entity: "media_player.study" },
+    ],
+    compact: [
+      { entity: "media_player.living_room", compact: true },
+      { entity: "media_player.kitchen", compact: true, show_volume: true },
+      { entity: "media_player.study", compact: true, show_swatches: false, show_source: false },
+    ],
+    states: [
+      { entity: "media_player.radio", show_volume: true },
+      [{ entity: "media_player.bedroom" }, { entity: "media_player.garage" }],
+      { entity: "media_player.radio", compact: true },
+    ],
+  };
   const build = () => {
-    first = add("", { entity: "media_player.living_room" });
-    add("", { entity: "media_player.kitchen", show_volume: true });
-    const column = document.createElement("div");
-    column.style.cssText = "display: grid; gap: 20px";
-    grid.append(column);
-    for (const config of [
-      { entity: "media_player.patio", compact: true },
-      { entity: "media_player.den", compact: true },
-    ]) column.append(add("", config).parentNode);
+    for (const column of LAYOUTS[shot] || LAYOUTS.hero) {
+      const stack = document.createElement("div");
+      stack.style.cssText = "display: grid; gap: 20px; align-content: start";
+      grid.append(stack);
+      for (const config of [].concat(column)) stack.append(add("", config).parentNode);
+    }
+    first = cards[0];
   };
   build();
   // Build again once the colours are cached, so the capture has no
