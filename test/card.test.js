@@ -1,7 +1,10 @@
 // Tests for the card's pure helpers. Run with: node --test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS, normalizeConfig, arrangePalette, rgbToHls, toOklab } from "../album-glow-card.js";
+import {
+  DEFAULTS, normalizeConfig, arrangePalette, rgbToHls, toOklab,
+  editorForm, editorData, editorConfig,
+} from "../album-glow-card.js";
 
 const RED = [217, 83, 79], BLUE = [75, 134, 220], GREEN = [92, 204, 121];
 const lightness = (rgb) => rgbToHls(...rgb.map((v) => v / 255))[1];
@@ -81,4 +84,60 @@ test("arrangePalette: light theme darkens every colour to read on a pale card", 
   assert.ok(p.c2[0] > p.c2[2] && p.c2[1] > p.c2[2], `yellow keeps its hue, got ${p.c2}`);
   const neutral = arrangePalette([[199, 199, 199]], { light: true, neutral: true });
   assert.ok(toOklab(...neutral.c1)[0] <= 0.54);
+});
+
+test("editorData: a bare config shows every default, not blanks", () => {
+  const data = editorData({ type: "custom:album-glow-card", entity: "media_player.x" });
+  assert.equal(data.show_controls, true);
+  assert.equal(data.show_volume, false);
+  assert.equal(data.blur, 36);
+  assert.equal(data.darkness, 0.45);
+  assert.equal(data.glow, 0.5);
+  assert.equal(data.cover_radius, 12);
+  assert.equal(data.cover_size, 84);
+  assert.equal(data.layout, "full");
+  assert.equal(data.theme, "dark");
+  assert.equal(data.accent, "primary");
+  assert.equal(data.cover_action, "more-info");
+  assert.deepEqual(data.fallback_color, [130, 170, 255]);
+  assert.equal(data.type, "custom:album-glow-card");
+  // Every field the form draws has a value to show.
+  const names = editorForm().schema.flatMap((f) => (f.schema ? f.schema : [f])).map((f) => f.name);
+  for (const name of names) assert.notEqual(data[name], undefined, name);
+});
+
+test("editorData: saved values win, hex colours become lists, compact maps to layout", () => {
+  const data = editorData({ entity: "e", show_controls: false, blur: 10, fallback_color: "#ff8800", compact: true });
+  assert.equal(data.show_controls, false);
+  assert.equal(data.blur, 10);
+  assert.deepEqual(data.fallback_color, [255, 136, 0]);
+  assert.equal(data.layout, "compact");
+  assert.equal("compact" in data, false);
+});
+
+test("editorConfig: opening and saving an untouched config writes no defaults", () => {
+  const saved = { type: "custom:album-glow-card", entity: "media_player.x" };
+  assert.deepEqual(editorConfig(editorData(saved), saved), saved);
+});
+
+test("editorConfig: only the changed option is written, and resetting it removes it", () => {
+  const saved = { type: "custom:album-glow-card", entity: "media_player.x" };
+  const off = editorConfig({ ...editorData(saved), show_controls: false }, saved);
+  assert.deepEqual(off, { ...saved, show_controls: false });
+  assert.deepEqual(editorConfig({ ...editorData(off), show_controls: true }, off), saved);
+});
+
+test("editorConfig keeps key order, hex colours and unknown keys; drops legacy compact", () => {
+  const saved = { type: "custom:album-glow-card", blur: 10, entity: "e", fallback_color: "#ff8800", compact: true, grid_options: { columns: 12 } };
+  const out = editorConfig({ ...editorData(saved), glow: 1 }, saved);
+  assert.deepEqual(Object.keys(out), ["type", "blur", "entity", "fallback_color", "grid_options", "layout", "glow"]);
+  assert.equal(out.fallback_color, "#ff8800");
+  assert.equal(out.layout, "compact");
+  assert.deepEqual(out.grid_options, { columns: 12 });
+});
+
+test("editorConfig: a cleared field is removed", () => {
+  const saved = { entity: "e", palette_entity: "sensor.p", name: "Den" };
+  const out = editorConfig({ ...editorData(saved), palette_entity: undefined, name: "" }, saved);
+  assert.deepEqual(out, { entity: "e" });
 });

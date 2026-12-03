@@ -13,7 +13,7 @@
  * https://github.com/VagueDustin/album-glow-card
  */
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 
 /* ======================================================================== *
  *  Colour picker
@@ -906,6 +906,185 @@ export function arrangePalette(colors, { accent = "primary", neutral = false, li
 // then defined on a stand-in and never registered.
 const ElementBase = globalThis.HTMLElement || class {};
 
+/* ======================================================================== *
+ *  The visual editor
+ * ======================================================================== *
+ * Home Assistant can build an editor from a schema alone, but it then shows
+ * the saved config as it is: an option the user never set appears switched
+ * off or empty, even when its default is on. So the card brings its own
+ * editor element. It still draws Home Assistant's form, but hands it the
+ * config with the defaults filled in, and saves only what differs from them.
+ */
+
+/** The form: its fields, their labels and help text. */
+export function editorForm() {
+  const LABELS = {
+    entity: "Media player",
+    name: "Name (optional)",
+    layout: "Layout",
+    theme: "Theme",
+    accent: "Accent colour",
+    cover_action: "When the cover is clicked",
+    palette_entity: "Palette sensor (optional)",
+    fallback_color: "Fallback colour",
+    blur: "Backdrop blur",
+    darkness: "Backdrop darkness",
+    glow: "Glow around the card",
+    cover_radius: "Cover corner radius",
+    cover_size: "Cover size (compact layout)",
+    hide_when_idle: "Hide when nothing is playing",
+    show_source: "Show source",
+    show_state: "Show playing state",
+    show_album: "Show album",
+    show_swatches: "Show colour swatches",
+    show_progress: "Show progress",
+    show_controls: "Show controls",
+    show_shuffle_repeat: "Show shuffle and repeat",
+    show_volume: "Show volume slider",
+  };
+  const HELP = {
+    name: "Shown in place of the player's name when nothing is playing or the track has no title.",
+    accent: "Which of the cover's colours leads. Falls back to the first when the cover has fewer.",
+    palette_entity:
+      "A sensor with rgb_color, rgb_color2 and rgb_color3 attributes. Leave empty to pick colours from the cover in the browser.",
+    fallback_color: "Used when there is no cover, or its colours can't be read.",
+  };
+  const select = (name, options) => ({
+    name,
+    selector: { select: { mode: "dropdown", options: options.map(([value, label]) => ({ value, label })) } },
+  });
+  const toggle = (name) => ({ name, selector: { boolean: {} } });
+  const slider = (name, min, max, step, unit) => ({
+    name,
+    selector: { number: { min, max, step, mode: "slider", ...(unit ? { unit_of_measurement: unit } : {}) } },
+  });
+  return {
+    schema: [
+      { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
+      {
+        type: "grid",
+        name: "",
+        schema: [
+          select("layout", [["full", "Full"], ["compact", "Compact"], ["mini", "Mini (one row)"]]),
+          select("theme", [["dark", "Dark"], ["light", "Light"], ["auto", "Follow the dashboard"]]),
+          select("accent", [["primary", "First colour"], ["secondary", "Second colour"], ["tertiary", "Third colour"]]),
+          select("cover_action", [["more-info", "Open more info"], ["play-pause", "Play or pause"], ["none", "Nothing"]]),
+        ],
+      },
+      {
+        type: "grid",
+        name: "",
+        schema: [
+          "show_source", "show_state", "show_album", "show_swatches", "show_progress",
+          "show_controls", "show_shuffle_repeat", "show_volume", "hide_when_idle",
+        ].map(toggle),
+      },
+      slider("blur", 0, 80, 1, "px"),
+      slider("darkness", 0, 1, 0.05),
+      slider("glow", 0, 1, 0.05),
+      {
+        type: "grid",
+        name: "",
+        schema: [slider("cover_radius", 0, 40, 1, "px"), slider("cover_size", 48, 160, 4, "px")],
+      },
+      { name: "fallback_color", selector: { color_rgb: {} } },
+      { name: "name", selector: { text: {} } },
+      { name: "palette_entity", selector: { entity: { domain: "sensor" } } },
+    ],
+    computeLabel: (field) => LABELS[field.name] || field.name,
+    computeHelper: (field) => HELP[field.name],
+  };
+}
+
+const sameValue = (x, y) =>
+  x === y || (Array.isArray(x) && Array.isArray(y) && x.length === y.length && x.every((v, i) => v === y[i]));
+
+/** What the form shows for a saved config: every option, defaults filled in. */
+export function editorData(config) {
+  const { compact, ...rest } = config || {};
+  const data = { ...DEFAULTS, ...rest };
+  if (!LAYOUTS.includes(rest.layout)) data.layout = compact ? "compact" : DEFAULTS.layout;
+  // The colour field works in [r, g, b].
+  data.fallback_color = parseColor(data.fallback_color) || DEFAULTS.fallback_color;
+  return data;
+}
+
+/**
+ * What is saved after an edit: the form's values without those that equal
+ * the defaults, so a config holds only what the user chose. Key order and a
+ * colour written as a hex string are kept as they were in `previous`.
+ */
+export function editorConfig(data, previous = {}) {
+  const config = {};
+  const keep = (key, value) => {
+    if (value === undefined || value === null) return;
+    if (key === "compact") return; // replaced by `layout`
+    if (key in DEFAULTS && key !== "entity" && sameValue(value, DEFAULTS[key])) return;
+    if (key === "fallback_color" && sameValue(parseColor(previous[key]), value)) value = previous[key];
+    config[key] = value;
+  };
+  for (const key of Object.keys(previous)) if (key in data) keep(key, data[key]);
+  for (const key of Object.keys(data)) if (!(key in config)) keep(key, data[key]);
+  return config;
+}
+
+// Home Assistant loads its form elements only when one of its own editors
+// needs them. Asking two built-in cards for their editors pulls them in.
+function loadFormElements() {
+  const ask = (card) => {
+    try {
+      const cls = customElements.get(card);
+      if (cls && cls.getConfigElement) cls.getConfigElement();
+    } catch (err) { /* the form may be there already; whenDefined will tell */ }
+  };
+  if (!customElements.get("ha-form")) ask("hui-button-card");
+  if (!customElements.get("ha-entity-picker")) ask("hui-entities-card");
+}
+
+class AlbumGlowCardEditor extends ElementBase {
+  setConfig(config) {
+    this._config = config;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._form) this._form.hass = hass;
+    else this._render();
+  }
+
+  connectedCallback() {
+    this._render();
+  }
+
+  async _render() {
+    if (!this._config || !this._hass || !this.isConnected) return;
+    if (!this._form) {
+      if (this._loading) return;
+      this._loading = true;
+      loadFormElements();
+      await customElements.whenDefined("ha-form");
+      const form = document.createElement("ha-form");
+      const { schema, computeLabel, computeHelper } = editorForm();
+      form.schema = schema;
+      form.computeLabel = computeLabel;
+      form.computeHelper = computeHelper;
+      form.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
+        const config = editorConfig(ev.detail.value, this._config);
+        this._config = config;
+        this.dispatchEvent(new CustomEvent("config-changed", {
+          detail: { config }, bubbles: true, composed: true,
+        }));
+      });
+      this.replaceChildren(form);
+      this._form = form;
+    }
+    this._form.hass = this._hass;
+    this._form.data = editorData(this._config);
+  }
+}
+
 class AlbumGlowCard extends ElementBase {
   constructor() {
     super();
@@ -927,83 +1106,8 @@ class AlbumGlowCard extends ElementBase {
     return { entity: playing || players[0] || "" };
   }
 
-  static getConfigForm() {
-    const LABELS = {
-      entity: "Media player",
-      name: "Name (optional)",
-      layout: "Layout",
-      theme: "Theme",
-      accent: "Accent colour",
-      cover_action: "When the cover is clicked",
-      palette_entity: "Palette sensor (optional)",
-      fallback_color: "Fallback colour",
-      blur: "Backdrop blur",
-      darkness: "Backdrop darkness",
-      glow: "Glow around the card",
-      cover_radius: "Cover corner radius",
-      cover_size: "Cover size (compact layout)",
-      hide_when_idle: "Hide when nothing is playing",
-      show_source: "Show source",
-      show_state: "Show playing state",
-      show_album: "Show album",
-      show_swatches: "Show colour swatches",
-      show_progress: "Show progress",
-      show_controls: "Show controls",
-      show_shuffle_repeat: "Show shuffle and repeat",
-      show_volume: "Show volume slider",
-    };
-    const HELP = {
-      name: "Shown in place of the player's name when nothing is playing or the track has no title.",
-      accent: "Which of the cover's colours leads. Falls back to the first when the cover has fewer.",
-      palette_entity:
-        "A sensor with rgb_color, rgb_color2 and rgb_color3 attributes. Leave empty to pick colours from the cover in the browser.",
-      fallback_color: "Used when there is no cover, or its colours can't be read.",
-    };
-    const select = (name, options) => ({
-      name,
-      selector: { select: { mode: "dropdown", options: options.map(([value, label]) => ({ value, label })) } },
-    });
-    const toggle = (name) => ({ name, selector: { boolean: {} } });
-    const slider = (name, min, max, step, unit) => ({
-      name,
-      selector: { number: { min, max, step, mode: "slider", ...(unit ? { unit_of_measurement: unit } : {}) } },
-    });
-    return {
-      schema: [
-        { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
-        {
-          type: "grid",
-          name: "",
-          schema: [
-            select("layout", [["full", "Full"], ["compact", "Compact"], ["mini", "Mini (one row)"]]),
-            select("theme", [["dark", "Dark"], ["light", "Light"], ["auto", "Follow the dashboard"]]),
-            select("accent", [["primary", "First colour"], ["secondary", "Second colour"], ["tertiary", "Third colour"]]),
-            select("cover_action", [["more-info", "Open more info"], ["play-pause", "Play or pause"], ["none", "Nothing"]]),
-          ],
-        },
-        {
-          type: "grid",
-          name: "",
-          schema: [
-            "show_source", "show_state", "show_album", "show_swatches", "show_progress",
-            "show_controls", "show_shuffle_repeat", "show_volume", "hide_when_idle",
-          ].map(toggle),
-        },
-        slider("blur", 0, 80, 1, "px"),
-        slider("darkness", 0, 1, 0.05),
-        slider("glow", 0, 1, 0.05),
-        {
-          type: "grid",
-          name: "",
-          schema: [slider("cover_radius", 0, 40, 1, "px"), slider("cover_size", 48, 160, 4, "px")],
-        },
-        { name: "fallback_color", selector: { color_rgb: {} } },
-        { name: "name", selector: { text: {} } },
-        { name: "palette_entity", selector: { entity: { domain: "sensor" } } },
-      ],
-      computeLabel: (field) => LABELS[field.name] || field.name,
-      computeHelper: (field) => HELP[field.name],
-    };
+  static getConfigElement() {
+    return document.createElement("album-glow-card-editor");
   }
 
   setConfig(config) {
@@ -1313,6 +1417,10 @@ class AlbumGlowCard extends ElementBase {
     el.pos.textContent = fmtTime(pos);
     el.dur.textContent = fmtTime(m.duration);
   }
+}
+
+if (globalThis.customElements && !customElements.get("album-glow-card-editor")) {
+  customElements.define("album-glow-card-editor", AlbumGlowCardEditor);
 }
 
 if (globalThis.customElements && !customElements.get("album-glow-card")) {

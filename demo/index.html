@@ -25,13 +25,13 @@
 <h1>album-glow-card demo</h1>
 <p class="lead">The card running outside Home Assistant against a mocked <code>hass</code> object.
 The covers are drawings made for this page. The form is a stand-in for Home Assistant's editor,
-built from the card's own <code>getConfigForm()</code> schema. Drop an image anywhere to try your own cover on the first card.</p>
+built from the card's own editor schema, and shows and saves values the way the real editor does. Drop an image anywhere to try your own cover on the first card.</p>
 
 <div class="grid" id="grid"></div>
 <div id="log"></div>
 
 <script type="module">
-import { DEFAULTS } from "../album-glow-card.js";
+import { editorForm, editorData, editorConfig } from "../album-glow-card.js";
 
 const FULL = 1 | 2 | 4 | 8 | 16 | 32 | 16384 | 32768 | 262144; // pause, seek, volume, mute, prev, next, play, shuffle, repeat
 const ago = (s) => new Date(Date.now() - s * 1000).toISOString();
@@ -111,7 +111,10 @@ function add(caption, config, withEditor) {
 // Stand-in for Home Assistant's form editor: draws the card's own schema
 // with plain inputs and calls setConfig on every change.
 function editorFor(card, config) {
-  const form = customElements.get("album-glow-card").getConfigForm();
+  const form = editorForm();
+  // As in the real editor: the form shows defaults filled in, and only
+  // values that differ from them are saved.
+  const shown = () => editorData(config);
   const wrap = document.createElement("figure");
   wrap.innerHTML = `<figcaption>Editor stand-in for the first card</figcaption><div class="editor"></div><pre></pre>`;
   const box = wrap.querySelector(".editor");
@@ -135,33 +138,35 @@ function editorFor(card, config) {
     text.textContent = form.computeLabel(f);
     let input;
     const set = (v) => {
-      if (v === "" || v === undefined) delete config[f.name]; else config[f.name] = v;
+      const next = editorConfig({ ...shown(), [f.name]: v === "" ? undefined : v }, config);
+      for (const key of Object.keys(config)) delete config[key];
+      Object.assign(config, next);
       apply();
     };
     if (kind === "boolean") {
       label.className = "check";
-      input = Object.assign(document.createElement("input"), { type: "checkbox", checked: config[f.name] ?? DEFAULTS[f.name] });
+      input = Object.assign(document.createElement("input"), { type: "checkbox", checked: shown()[f.name] });
       input.onchange = () => set(input.checked);
       label.append(input, text);
     } else if (kind === "entity") {
       input = document.createElement("select");
       const ids = Object.keys(states).filter((id) => id.startsWith(opts.domain + "."));
       for (const id of f.required ? ids : ["", ...ids]) input.add(new Option(id || "(none)", id));
-      input.value = config[f.name] || "";
+      input.value = shown()[f.name] || "";
       input.onchange = () => set(input.value);
       label.append(text, input);
     } else if (kind === "number") {
-      input = Object.assign(document.createElement("input"), { type: "range", min: opts.min, max: opts.max, step: opts.step, value: config[f.name] ?? DEFAULTS[f.name] });
+      input = Object.assign(document.createElement("input"), { type: "range", min: opts.min, max: opts.max, step: opts.step, value: shown()[f.name] });
       input.oninput = () => set(Number(input.value));
       label.append(text, input);
     } else if (kind === "select") {
       input = document.createElement("select");
       for (const o of opts.options) input.add(new Option(o.label, o.value));
-      input.value = config[f.name] ?? DEFAULTS[f.name];
+      input.value = shown()[f.name];
       input.onchange = () => set(input.value);
       label.append(text, input);
     } else if (kind === "text") {
-      input = Object.assign(document.createElement("input"), { type: "text", value: config[f.name] ?? "" });
+      input = Object.assign(document.createElement("input"), { type: "text", value: shown()[f.name] ?? "" });
       input.oninput = () => set(input.value);
       label.append(text, input);
     } else if (kind === "color_rgb") {
