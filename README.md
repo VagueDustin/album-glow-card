@@ -15,9 +15,9 @@
 
 <br>
 
-<img src="docs/hero.jpg" alt="Four album-glow-cards, each coloured from its own cover" width="860">
+<img src="docs/now-playing.jpg" alt="The same track in the full, compact and mini layouts, on the dark and light themes" width="860">
 
-<sub>The covers in these screenshots are drawings made for the demo page.</sub>
+<sub>One track in the full, compact and mini layouts, on the dark and light themes.</sub>
 
 </div>
 
@@ -35,7 +35,9 @@ A blurred copy of the cover sits behind the card. The artist line, source pill, 
 | ⏱️ **Live progress bar** | Keeps moving between state updates. Click it to seek, if the player supports seeking. |
 | ⏯️ **Only the controls that work** | Play/pause, previous and next appear only when the player supports them. |
 | 🔊 **Optional volume** | A slider, plus a mute button if the player supports muting. |
-| 📐 **Two layouts** | Full, with a large cover, and compact, with a small cover beside the text. |
+| 📐 **Three layouts** | Full, with a large cover; compact, with a small cover beside the text; and mini, a single row. |
+| 🌗 **Dark and light themes** | Or follow the dashboard's own theme. |
+| 🔀 **Shuffle and repeat** | Optional buttons, shown when the player supports them. |
 | 🧰 **Visual editor** | Every option can be set from the dashboard editor. |
 | 📦 **One file** | No dependencies and no build step. |
 
@@ -43,15 +45,27 @@ A blurred copy of the cover sits behind the card. The artist line, source pill, 
 
 <div align="center">
 
+<sub>The covers in the screenshots below are drawings made for the demo page.</sub>
+
+### A different palette for every cover
+
+<img src="docs/hero.jpg" alt="Four cards, each coloured from its own cover" width="860">
+
 ### Colours that follow the cover
 
 <img src="docs/picker.jpg" alt="Three cards: a sunset cover with pink, purple and gold; a black cover with a red flame; a greyscale cover" width="860">
 
 <sub>Left: three colours from one cover. Middle: a black cover with pink specks, where the specks are ignored and the red wins. Right: a greyscale cover gets a neutral tint, not an invented hue.</sub>
 
-### Compact layout
+### Compact and mini layouts
 
-<img src="docs/compact.jpg" alt="Three compact cards, one with a volume slider and one with the swatches and source pill hidden" width="860">
+<img src="docs/layouts.jpg" alt="Two compact cards, one with shuffle and repeat and one with a volume slider, and three one-row mini cards" width="860">
+
+### Light theme
+
+<img src="docs/light.jpg" alt="Full, compact and mini cards on the light theme" width="860">
+
+<sub>On the light theme the picked colours are darkened so they still read as text.</sub>
 
 ### No artwork, idle and unavailable
 
@@ -100,9 +114,33 @@ entity: media_player.living_room
 ```yaml
 type: custom:album-glow-card
 entity: media_player.kitchen
-compact: true
+layout: compact
 show_volume: true
 show_swatches: false
+```
+
+</details>
+
+<details>
+<summary><b>Example: one-row card that hides when nothing is playing</b></summary>
+
+```yaml
+type: custom:album-glow-card
+entity: media_player.kitchen
+layout: mini
+hide_when_idle: true
+```
+
+</details>
+
+<details>
+<summary><b>Example: follow the dashboard theme, with shuffle and repeat</b></summary>
+
+```yaml
+type: custom:album-glow-card
+entity: media_player.living_room
+theme: auto
+show_shuffle_repeat: true
 ```
 
 </details>
@@ -120,44 +158,83 @@ darkness: 0.25
 </details>
 
 <details>
-<summary><b>Example: every option</b></summary>
+<summary><b>Example: every option, with its default</b></summary>
 
 ```yaml
 type: custom:album-glow-card
 entity: media_player.living_room
-compact: false
+name: ""
+layout: full
+theme: dark
+accent: primary
+cover_action: more-info
+hide_when_idle: false
 show_source: true
 show_state: true
+show_album: true
 show_swatches: true
 show_progress: true
 show_controls: true
+show_shuffle_repeat: false
 show_volume: false
 blur: 36
 darkness: 0.45
+glow: 0.5
+cover_radius: 12
+cover_size: 84
 fallback_color: "#82aaff"
-palette_entity: sensor.cover_palette
+palette_entity: ""
 ```
 
 </details>
 
 ## Options
 
+**Basics**
+
 | Option | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `entity` | string | **required** | The `media_player` entity to show. |
-| `compact` | boolean | `false` | Small cover beside the text, for a shorter card. |
+| `name` | string | player's name | Shown in place of the player's name when nothing is playing or the track has no title. |
+| `layout` | string | `full` | `full` has a large cover. `compact` puts a small cover beside the text. `mini` is one row: cover, title, artist, play/pause and next, with the progress as a line along the bottom edge. |
+| `theme` | string | `dark` | `dark`, `light`, or `auto` to follow the dashboard's theme. |
+| `hide_when_idle` | boolean | `false` | Hide the card while nothing is playing. It stays visible in the dashboard editor. |
+
+**What to show**
+
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
 | `show_source` | boolean | `true` | Show the pill with the app or source name (`app_name`, or `source` if there is none). |
 | `show_state` | boolean | `true` | Show "Playing" or "Paused" at the top right. |
+| `show_album` | boolean | `true` | Show the album line under the artist. |
 | `show_swatches` | boolean | `true` | Show a dot for each colour picked from the cover. |
-| `show_progress` | boolean | `true` | Show the progress bar and times. It appears only when the player reports a duration. |
+| `show_progress` | boolean | `true` | Show the progress bar and times. It appears only when the player reports a duration. Click the bar to seek, if the player supports seeking. |
 | `show_controls` | boolean | `true` | Show play/pause, previous and next. Each button appears only if the player supports it. |
+| `show_shuffle_repeat` | boolean | `false` | Show shuffle and repeat buttons, if the player supports them. Repeat steps through off, all and one. |
 | `show_volume` | boolean | `false` | Show a volume slider, and a mute button if the player supports muting. |
+
+The mini layout never shows the source pill, playing state, album, swatches, previous, shuffle, repeat or volume.
+
+**Look**
+
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `accent` | string | `primary` | Which of the cover's colours leads: `primary`, `secondary` or `tertiary`. If the cover has fewer colours, the first is used. |
 | `blur` | number | `36` | Blur of the cover backdrop, in pixels. `0` shows the cover sharp. |
-| `darkness` | number | `0.45` | How much the backdrop is darkened, from `0` (not at all) to `1` (black). |
+| `darkness` | number | `0.45` | How much the backdrop is darkened, from `0` (not at all) to `1` (black). On the light theme it lightens the backdrop instead. |
+| `glow` | number | `0.5` | Strength of the coloured glow around the card, from `0` (none) to `1`. |
+| `cover_radius` | number | `12` | Corner radius of the cover, in pixels. Half of `cover_size` or more makes the compact cover a circle. The mini layout uses at most 8. |
+| `cover_size` | number | `84` | Width of the cover in the compact layout, in pixels (40 to 240). |
 | `fallback_color` | colour | `"#82aaff"` | Accent used when there is no cover or its colours can't be read. A hex string, or a list such as `[130, 170, 255]`. |
+
+**Behaviour**
+
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `cover_action` | string | `more-info` | What clicking the cover does: `more-info` opens the entity's dialog, `play-pause` toggles playback, `none` does nothing. |
 | `palette_entity` | string | none | Take the colours from this entity instead of picking them in the browser. See [below](#colours-from-a-sensor). |
 
-Clicking the cover opens the entity's more-info dialog.
+`compact: true` from version 0.1 still works and means `layout: compact`.
 
 ### Colours from a sensor
 
@@ -216,7 +293,14 @@ While a new cover loads, the card keeps the last cover's colours, then fades to 
 <details>
 <summary><b>Can the card follow my light or dark theme?</b></summary>
 
-No. The card is always dark, whatever the dashboard theme, so the cover's colours have something to glow against.
+Yes. Set `theme: auto`. The default is `dark` whatever the dashboard theme, because the cover's colours glow best against a dark card.
+
+</details>
+
+<details>
+<summary><b>A black-and-white cover gives a white accent</b></summary>
+
+That is intended. A cover with no colour gets a near-white accent on the dark theme (near-black on the light one), tinted slightly warm or cool to match the cover, so the card looks monochrome and not washed out.
 
 </details>
 

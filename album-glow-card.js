@@ -13,7 +13,7 @@
  * https://github.com/VagueDustin/album-glow-card
  */
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 /* ======================================================================== *
  *  Colour picker
@@ -554,28 +554,44 @@ function paletteFor(url) {
  *  The card
  * ======================================================================== */
 
-const DEFAULTS = {
+const LAYOUTS = ["full", "compact", "mini"];
+const THEMES = ["dark", "light", "auto"];
+const ACCENTS = ["primary", "secondary", "tertiary"];
+const COVER_ACTIONS = ["more-info", "play-pause", "none"];
+
+export const DEFAULTS = Object.freeze({
   entity: "",
+  name: "",
+  layout: "full",
+  theme: "dark",
+  accent: "primary",
   palette_entity: "",
   fallback_color: [130, 170, 255],
   blur: 36,
   darkness: 0.45,
-  compact: false,
+  glow: 0.5,
+  cover_radius: 12,
+  cover_size: 84,
+  cover_action: "more-info",
+  hide_when_idle: false,
   show_source: true,
   show_state: true,
+  show_album: true,
   show_swatches: true,
   show_progress: true,
   show_controls: true,
+  show_shuffle_repeat: false,
   show_volume: false,
-};
+});
 
 // MediaPlayerEntityFeature bits.
 const FEAT = {
   PAUSE: 1, SEEK: 2, VOLUME_SET: 4, VOLUME_MUTE: 8,
-  PREVIOUS: 16, NEXT: 32, PLAY: 16384,
+  PREVIOUS: 16, NEXT: 32, PLAY: 16384, SHUFFLE: 32768, REPEAT: 262144,
 };
 
 const ACTIVE_STATES = ["playing", "paused", "buffering", "on"];
+const REPEAT_NEXT = { off: "all", all: "one", one: "off" };
 
 // Material Design Icons paths (Apache 2.0), inlined so the card needs
 // nothing from the page.
@@ -587,19 +603,32 @@ const ICON = {
   note: "M12,3V12.26C11.5,12.09 11,12 10.5,12C8,12 6,14 6,16.5C6,19 8,21 10.5,21C13,21 15,19 15,16.5V6H19V3H12Z",
   volume: "M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z",
   muted: "M12,4L9.91,6.09L12,8.18M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z",
+  shuffle: "M14.83,13.41L13.42,14.82L16.55,17.95L14.5,20H20V14.5L17.96,16.54L14.83,13.41M14.5,4L16.54,6.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4M10.59,9.17L5.41,4L4,5.41L9.17,10.58L10.59,9.17Z",
+  repeat: "M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z",
+  repeatOne: "M13,15V9H12L10,10V11H11.5V15M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z",
 };
 const svg = (name, id = "") =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path ${id ? `id="${id}"` : ""} d="${ICON[name]}"/></svg>`;
 
 const STYLE = `
   :host { display: block; }
+  :host([hidden]) { display: none; }
   ha-card {
     display: block; position: relative; overflow: hidden; isolation: isolate;
     border-radius: var(--ha-card-border-radius, 16px);
-    background: #16171c; color: #fff;
-    border: 1px solid rgba(var(--c1), 0.35);
     --c1: 130, 170, 255; --c2: 205, 221, 255; --c3: 205, 221, 255;
-    --blur: 36px; --dim: 0.55;
+    --ink: 255, 255, 255; --on-accent: #14141a; --base: #16171c;
+    --floor: 12, 12, 16; --floor-top: 0.35; --floor-bottom: 0.78; --tint: 0.38;
+    --blur: 36px; --dim: 0.55; --glow: 0.5; --cover-radius: 12px; --cover-size: 84px;
+    background: var(--base); color: rgb(var(--ink));
+    border: 1px solid rgba(var(--c1), 0.45);
+    box-shadow: 0 0 28px -10px rgba(var(--c1), var(--glow));
+    transition: border-color 0.6s ease, box-shadow 0.6s ease;
+  }
+  /* Light theme: a pale floor, dark text, and accents darkened to match. */
+  ha-card.light {
+    --ink: 22, 22, 28; --on-accent: #fff; --base: #f3f3f6;
+    --floor: 255, 255, 255; --floor-top: 0.62; --floor-bottom: 0.88; --tint: 0.2;
   }
   /* Blurred cover, scaled up so the blur's soft edge falls outside the card. */
   .backdrop {
@@ -609,13 +638,13 @@ const STYLE = `
     transform: scale(1.15);
     transition: background-image 0.6s ease;
   }
-  /* Colour wash and a dark floor, so text stays readable on any cover. */
+  /* Colour wash and a floor, so text stays readable on any cover. */
   .wash {
     position: absolute; inset: 0; z-index: -1;
     background:
-      radial-gradient(120% 80% at 0% 0%, rgba(var(--c1), 0.38), transparent 60%),
-      radial-gradient(120% 80% at 100% 100%, rgba(var(--c2), 0.22), transparent 60%),
-      linear-gradient(180deg, rgba(12, 12, 16, 0.35), rgba(12, 12, 16, 0.78));
+      radial-gradient(120% 80% at 0% 0%, rgba(var(--c1), var(--tint)), transparent 60%),
+      radial-gradient(120% 80% at 100% 100%, rgba(var(--c2), calc(var(--tint) * 0.6)), transparent 60%),
+      linear-gradient(180deg, rgba(var(--floor), var(--floor-top)), rgba(var(--floor), var(--floor-bottom)));
   }
   .body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
   svg { width: 24px; height: 24px; fill: currentColor; display: block; flex: none; }
@@ -624,7 +653,7 @@ const STYLE = `
   .pill {
     display: inline-flex; align-items: center; gap: 6px; min-width: 0;
     padding: 4px 10px; border-radius: 999px; font-size: 12px; line-height: 18px;
-    background: rgba(var(--c1), 0.22); border: 1px solid rgba(var(--c1), 0.35);
+    background: rgba(var(--c1), 0.22); border: 1px solid rgba(var(--c1), 0.4);
     color: rgb(var(--c2));
   }
   .pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -637,43 +666,57 @@ const STYLE = `
   .main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .art { position: relative; }
   .cover, .noart {
-    display: block; width: 100%; aspect-ratio: 1 / 1; border-radius: 12px;
+    display: block; width: 100%; aspect-ratio: 1 / 1; border-radius: var(--cover-radius);
     background: rgba(0, 0, 0, 0.3);
-    box-shadow: 0 10px 34px -6px rgba(var(--c1), 0.55), 0 2px 10px rgba(0, 0, 0, 0.45);
-    transition: box-shadow 0.6s ease, opacity 0.3s ease;
+    box-shadow: 0 10px 36px -6px rgba(var(--c1), 0.65), 0 2px 10px rgba(0, 0, 0, 0.45);
+    transition: box-shadow 0.6s ease, opacity 0.35s ease;
   }
-  .cover { object-fit: cover; cursor: pointer; }
-  .noart { display: grid; place-items: center; color: rgba(var(--c2), 0.7); cursor: pointer; }
+  .light .cover, .light .noart { box-shadow: 0 10px 36px -6px rgba(var(--c1), 0.5), 0 2px 8px rgba(0, 0, 0, 0.2); }
+  .cover { object-fit: cover; }
+  .noart { display: grid; place-items: center; color: rgba(var(--c2), 0.7); }
   .noart svg { width: 40%; height: 40%; }
+  .clickable .cover, .clickable .noart { cursor: pointer; }
   .paused .cover, .paused .noart { opacity: 0.8; }
+  /* A new cover fades in once it has loaded. */
+  .cover.swapping { opacity: 0; }
 
   .meta { min-width: 0; }
-  .title { font-size: 20px; font-weight: 600; line-height: 1.25; color: #fff; overflow-wrap: anywhere; }
-  .artist { margin-top: 2px; font-size: 15px; font-weight: 600; color: rgb(var(--c1)); transition: color 0.6s ease; }
+  .title {
+    font-size: 20px; font-weight: 600; line-height: 1.25; color: rgb(var(--ink)); overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .artist {
+    margin-top: 2px; font-size: 15px; font-weight: 600; color: rgb(var(--c1)); transition: color 0.6s ease;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
   .album {
-    margin-top: 3px; font-size: 13px; color: rgba(var(--c2), 0.9);
+    margin-top: 3px; font-size: 13px; color: rgba(var(--c2), 0.92);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
 
-  .bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
-  .seekable .bar { cursor: pointer; background-clip: content-box; height: 4px; padding: 6px 0; margin: -6px 0; overflow: visible; }
+  .bar { height: 4px; border-radius: 2px; background: rgba(var(--ink), 0.16); overflow: hidden; }
+  .seekable .bar { cursor: pointer; background-clip: content-box; padding: 6px 0; margin: -6px 0; overflow: visible; }
   .fill { height: 100%; width: 0; border-radius: 2px; background: rgb(var(--c1)); transition: width 1s linear, background 0.6s ease; }
-  .times { display: flex; justify-content: space-between; margin-top: 5px; font-size: 11px; color: rgba(255, 255, 255, 0.65); font-variant-numeric: tabular-nums; }
+  .times { display: flex; justify-content: space-between; margin-top: 5px; font-size: 11px; color: rgba(var(--ink), 0.65); font-variant-numeric: tabular-nums; }
 
   .bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
-  .swatches { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .dot { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1px solid rgba(255, 255, 255, 0.35); transition: background 0.6s ease; }
+  /* Dots that do not fit beside the controls wrap out of sight, never half-cut. */
+  .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; height: 18px; overflow: hidden; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1px solid rgba(var(--ink), 0.35); transition: background 0.6s ease; }
   .controls { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
   button {
     all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center;
-    width: 40px; height: 40px; border-radius: 50%; color: #fff; flex: none;
-    transition: background 0.15s ease, transform 0.1s ease;
+    width: 40px; height: 40px; border-radius: 50%; color: rgb(var(--ink)); flex: none;
+    transition: background 0.15s ease, transform 0.1s ease, color 0.3s ease;
   }
-  button:hover { background: rgba(255, 255, 255, 0.12); }
+  button:hover { background: rgba(var(--ink), 0.12); }
   button:active { transform: scale(0.94); }
-  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-  button.primary { width: 44px; height: 44px; background: rgb(var(--c1)); color: #14141a; transition: background 0.6s ease, transform 0.1s ease; }
+  button:focus-visible { outline: 2px solid rgb(var(--ink)); outline-offset: 2px; }
+  button.primary { width: 44px; height: 44px; background: rgb(var(--c1)); color: var(--on-accent); transition: background 0.6s ease, transform 0.1s ease; }
   button.primary:hover { background: rgb(var(--c1)); filter: brightness(1.1); }
+  button.extra { width: 32px; height: 32px; color: rgba(var(--ink), 0.55); }
+  button.extra svg { width: 20px; height: 20px; }
+  button.extra.active { color: rgb(var(--c1)); }
 
   .volume { display: flex; align-items: center; gap: 8px; }
   .volume button { width: 32px; height: 32px; }
@@ -682,17 +725,38 @@ const STYLE = `
 
   .idle { padding: 4px 0; }
   .idle .title { font-size: 18px; }
-  .idle p { margin: 6px 0 0; font-size: 13px; color: rgba(255, 255, 255, 0.7); }
+  .idle p { margin: 6px 0 0; font-size: 13px; color: rgba(var(--ink), 0.7); }
 
   /* Compact: small cover beside the text. */
   .compact .body { padding: 12px; gap: 10px; }
-  .compact .main { flex-direction: row; align-items: center; gap: 12px; }
-  .compact .art { width: 84px; flex: none; }
-  .compact .cover, .compact .noart { border-radius: 8px; box-shadow: 0 6px 18px -6px rgba(var(--c1), 0.55), 0 2px 8px rgba(0, 0, 0, 0.45); }
-  .compact .title { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .compact .artist { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compact .main, .mini .main { flex-direction: row; align-items: center; gap: 12px; }
+  .compact .art { width: var(--cover-size); flex: none; }
+  .mini .cover, .mini .noart { border-radius: min(var(--cover-radius), 8px); }
+  .compact .cover, .compact .noart, .mini .cover, .mini .noart {
+    box-shadow: 0 6px 18px -6px rgba(var(--c1), 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  }
+  .compact .title, .mini .title { display: block; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+  .compact .artist { font-size: 14px; }
   .compact .bottom { min-height: 40px; }
+  .compact .controls { gap: 6px; }
   .compact button.primary { width: 40px; height: 40px; }
+
+  /* Mini: one row, with the progress as a line along the bottom edge. */
+  .mini .body { flex-direction: row; align-items: center; padding: 8px 12px; gap: 10px; }
+  .mini .main { flex: 1; gap: 10px; }
+  .mini .art { width: 44px; flex: none; }
+  .mini .title { font-size: 15px; }
+  .mini .artist { margin-top: 0; font-size: 13px; }
+  .mini .top, .mini .album, .mini .swatches, .mini .volume, .mini .times, .mini .extra, .mini #prev { display: none !important; }
+  .mini .bottom { min-height: 0; flex: none; }
+  .mini .controls { gap: 2px; }
+  .mini button.primary { width: 36px; height: 36px; }
+  .mini .progress { position: absolute; left: 0; right: 0; bottom: 0; }
+  .mini .bar, .mini .seekable .bar { height: 3px; padding: 0; margin: 0; border-radius: 0; overflow: hidden; }
+  .mini .fill { border-radius: 0; }
+  .mini .idle { padding: 4px 0; flex: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .mini .idle .title { font-size: 15px; flex: none; }
+  .mini .idle p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   [hidden] { display: none !important; }
 `;
 
@@ -725,9 +789,11 @@ const HTML = `
           <span class="dot" id="dot1"></span><span class="dot" id="dot2"></span><span class="dot" id="dot3"></span>
         </div>
         <div class="controls" id="controls">
+          <button id="shuffle" class="extra" aria-label="Shuffle">${svg("shuffle")}</button>
           <button id="prev" aria-label="Previous track">${svg("previous")}</button>
           <button id="toggle" class="primary" aria-label="Play">${svg("play", "toggle-icon")}</button>
           <button id="next" aria-label="Next track">${svg("next")}</button>
+          <button id="repeat" class="extra" aria-label="Repeat">${svg("repeat", "repeat-icon")}</button>
         </div>
       </div>
       <div class="volume" id="volume">
@@ -771,16 +837,70 @@ export function parseColor(value) {
   return null;
 }
 
-// A paler copy of a colour, for the text that uses the second colour when
-// there is only one.
-const paler = (rgb) => rgb.map((v) => Math.round(v + (255 - v) * 0.6));
-
-const sameColor = (x, y) => Math.abs(x[0] - y[0]) + Math.abs(x[1] - y[1]) + Math.abs(x[2] - y[2]) < 24;
-
 const clamp = (v, lo, hi, fallback) => {
   v = Number(v);
   return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
 };
+
+/**
+ * Config with defaults filled in and every value made safe to use. The
+ * older `compact: true` still selects the compact layout.
+ */
+export function normalizeConfig(config) {
+  const c = { ...DEFAULTS, ...config };
+  const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
+  c.layout = pick(config.layout, LAYOUTS, config.compact ? "compact" : DEFAULTS.layout);
+  c.theme = pick(c.theme, THEMES, DEFAULTS.theme);
+  c.accent = pick(c.accent, ACCENTS, DEFAULTS.accent);
+  c.cover_action = pick(c.cover_action, COVER_ACTIONS, DEFAULTS.cover_action);
+  c.fallback_color = parseColor(c.fallback_color) || DEFAULTS.fallback_color;
+  c.blur = clamp(c.blur, 0, 200, DEFAULTS.blur);
+  c.darkness = clamp(c.darkness, 0, 1, DEFAULTS.darkness);
+  c.glow = clamp(c.glow, 0, 1, DEFAULTS.glow);
+  c.cover_radius = clamp(c.cover_radius, 0, 200, DEFAULTS.cover_radius);
+  c.cover_size = clamp(c.cover_size, 40, 240, DEFAULTS.cover_size);
+  c.name = typeof c.name === "string" ? c.name : "";
+  delete c.compact;
+  return c;
+}
+
+const toward = (rgb, target, share) => rgb.map((v) => Math.round(v + (target - v) * share));
+
+const sameColor = (x, y) => Math.abs(x[0] - y[0]) + Math.abs(x[1] - y[1]) + Math.abs(x[2] - y[2]) < 24;
+
+// On the light theme accents are text on a pale card, so they are darkened.
+// In Oklab, not HLS: yellow at HLS lightness 0.4 is still far too bright to
+// read on white, and Oklab lightness is the one the eye agrees with.
+function inked(rgb) {
+  const [L, a, b] = toOklab(...rgb.map(Math.round));
+  return to255(fromOklab(Math.min(Math.max(L, 0.36), 0.52), a, b));
+}
+
+/**
+ * Turns a list of one to three colours into what the card paints with.
+ *   accent   which of them leads: "primary", "secondary" or "tertiary"
+ *   neutral  the colours are a black, white or grey cover's tint
+ *   light    the card is on its light theme
+ * Returns { c1, c2, c3, dots }: c3 is null when there is no third colour,
+ * and dots is how many distinct colours there are to show as swatches.
+ */
+export function arrangePalette(colors, { accent = "primary", neutral = false, light = false } = {}) {
+  const list = colors.slice(0, 3);
+  const lead = ACCENTS.indexOf(accent);
+  if (lead > 0 && list[lead]) list.unshift(list.splice(lead, 1)[0]);
+  let [c1, c2, c3] = list;
+  const dots = c3 ? 3 : c2 && !sameColor(c1, c2) ? 2 : 1;
+  if (neutral && !light) {
+    // A grey accent on a grey card reads as unfinished. Near-white, with
+    // the cover's own tint as the second colour, reads as monochrome.
+    c2 = c2 || c1;
+    c1 = toward(c1, 255, 0.6);
+  }
+  // With one colour, a paler copy stands in for the text that uses the second.
+  c2 = c2 || toward(c1, 255, 0.6);
+  if (light) [c1, c2, c3] = [c1, c2, c3].map((c) => c && inked(c));
+  return { c1, c2, c3: c3 || null, dots };
+}
 
 // Under Node (the picker tests) there is no HTMLElement; the card class is
 // then defined on a stand-in and never registered.
@@ -810,23 +930,44 @@ class AlbumGlowCard extends ElementBase {
   static getConfigForm() {
     const LABELS = {
       entity: "Media player",
+      name: "Name (optional)",
+      layout: "Layout",
+      theme: "Theme",
+      accent: "Accent colour",
+      cover_action: "When the cover is clicked",
       palette_entity: "Palette sensor (optional)",
       fallback_color: "Fallback colour",
       blur: "Backdrop blur",
       darkness: "Backdrop darkness",
-      compact: "Compact layout",
+      glow: "Glow around the card",
+      cover_radius: "Cover corner radius",
+      cover_size: "Cover size (compact layout)",
+      hide_when_idle: "Hide when nothing is playing",
       show_source: "Show source",
       show_state: "Show playing state",
+      show_album: "Show album",
       show_swatches: "Show colour swatches",
       show_progress: "Show progress",
       show_controls: "Show controls",
+      show_shuffle_repeat: "Show shuffle and repeat",
       show_volume: "Show volume slider",
     };
     const HELP = {
+      name: "Shown in place of the player's name when nothing is playing or the track has no title.",
+      accent: "Which of the cover's colours leads. Falls back to the first when the cover has fewer.",
       palette_entity:
         "A sensor with rgb_color, rgb_color2 and rgb_color3 attributes. Leave empty to pick colours from the cover in the browser.",
       fallback_color: "Used when there is no cover, or its colours can't be read.",
     };
+    const select = (name, options) => ({
+      name,
+      selector: { select: { mode: "dropdown", options: options.map(([value, label]) => ({ value, label })) } },
+    });
+    const toggle = (name) => ({ name, selector: { boolean: {} } });
+    const slider = (name, min, max, step, unit) => ({
+      name,
+      selector: { number: { min, max, step, mode: "slider", ...(unit ? { unit_of_measurement: unit } : {}) } },
+    });
     return {
       schema: [
         { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
@@ -834,18 +975,30 @@ class AlbumGlowCard extends ElementBase {
           type: "grid",
           name: "",
           schema: [
-            { name: "compact", selector: { boolean: {} } },
-            { name: "show_source", selector: { boolean: {} } },
-            { name: "show_state", selector: { boolean: {} } },
-            { name: "show_swatches", selector: { boolean: {} } },
-            { name: "show_progress", selector: { boolean: {} } },
-            { name: "show_controls", selector: { boolean: {} } },
-            { name: "show_volume", selector: { boolean: {} } },
+            select("layout", [["full", "Full"], ["compact", "Compact"], ["mini", "Mini (one row)"]]),
+            select("theme", [["dark", "Dark"], ["light", "Light"], ["auto", "Follow the dashboard"]]),
+            select("accent", [["primary", "First colour"], ["secondary", "Second colour"], ["tertiary", "Third colour"]]),
+            select("cover_action", [["more-info", "Open more info"], ["play-pause", "Play or pause"], ["none", "Nothing"]]),
           ],
         },
-        { name: "blur", selector: { number: { min: 0, max: 80, step: 1, mode: "slider", unit_of_measurement: "px" } } },
-        { name: "darkness", selector: { number: { min: 0, max: 1, step: 0.05, mode: "slider" } } },
+        {
+          type: "grid",
+          name: "",
+          schema: [
+            "show_source", "show_state", "show_album", "show_swatches", "show_progress",
+            "show_controls", "show_shuffle_repeat", "show_volume", "hide_when_idle",
+          ].map(toggle),
+        },
+        slider("blur", 0, 80, 1, "px"),
+        slider("darkness", 0, 1, 0.05),
+        slider("glow", 0, 1, 0.05),
+        {
+          type: "grid",
+          name: "",
+          schema: [slider("cover_radius", 0, 40, 1, "px"), slider("cover_size", 48, 160, 4, "px")],
+        },
         { name: "fallback_color", selector: { color_rgb: {} } },
+        { name: "name", selector: { text: {} } },
         { name: "palette_entity", selector: { entity: { domain: "sensor" } } },
       ],
       computeLabel: (field) => LABELS[field.name] || field.name,
@@ -857,11 +1010,7 @@ class AlbumGlowCard extends ElementBase {
     if (!config || !config.entity) {
       throw new Error("album-glow-card: set `entity` to a media_player entity");
     }
-    const c = { ...DEFAULTS, ...config };
-    c.fallback_color = parseColor(c.fallback_color) || DEFAULTS.fallback_color;
-    c.blur = clamp(c.blur, 0, 200, DEFAULTS.blur);
-    c.darkness = clamp(c.darkness, 0, 1, DEFAULTS.darkness);
-    this._config = c;
+    this._config = normalizeConfig(config);
     this._sig = "";
     if (this._hass) this._update();
   }
@@ -872,11 +1021,12 @@ class AlbumGlowCard extends ElementBase {
   }
 
   getCardSize() {
-    return this._config.compact ? 3 : 8;
+    return { full: 8, compact: 3, mini: 1 }[this._config.layout];
   }
 
   getGridOptions() {
-    return { columns: 6, rows: "auto", min_columns: this._config.compact ? 6 : 4 };
+    const full = this._config.layout === "full";
+    return { columns: 6, rows: "auto", min_columns: full ? 4 : 6 };
   }
 
   connectedCallback() {
@@ -897,8 +1047,10 @@ class AlbumGlowCard extends ElementBase {
     el.prev.addEventListener("click", () => this._call("media_previous_track"));
     el.next.addEventListener("click", () => this._call("media_next_track"));
     el.toggle.addEventListener("click", () => this._call("media_play_pause"));
-    el.mute.addEventListener("click", () =>
-      this._call("volume_mute", { is_volume_muted: !(this._m && this._m.muted) }));
+    el.shuffle.addEventListener("click", () => this._call("shuffle_set", { shuffle: !this._m.shuffle }));
+    el.repeat.addEventListener("click", () =>
+      this._call("repeat_set", { repeat: REPEAT_NEXT[this._m.repeat] || "all" }));
+    el.mute.addEventListener("click", () => this._call("volume_mute", { is_volume_muted: !this._m.muted }));
     el.level.addEventListener("input", () => { this._dragging = true; });
     el.level.addEventListener("change", () => {
       this._dragging = false;
@@ -911,15 +1063,22 @@ class AlbumGlowCard extends ElementBase {
       const share = Math.min(1, Math.max(0, (ev.clientX - box.left) / box.width));
       this._call("media_seek", { seek_position: share * m.duration });
     });
-    const moreInfo = () => {
-      this.dispatchEvent(new CustomEvent("hass-more-info", {
-        detail: { entityId: this._config.entity }, bubbles: true, composed: true,
-      }));
+    const coverClick = () => {
+      const action = this._config.cover_action;
+      if (action === "play-pause") {
+        if (this._m && this._m.canToggle) this._call("media_play_pause");
+      } else if (action === "more-info") {
+        this.dispatchEvent(new CustomEvent("hass-more-info", {
+          detail: { entityId: this._config.entity }, bubbles: true, composed: true,
+        }));
+      }
     };
-    el.cover.addEventListener("click", moreInfo);
-    el.noart.addEventListener("click", moreInfo);
+    el.cover.addEventListener("click", coverClick);
+    el.noart.addEventListener("click", coverClick);
+    el.cover.addEventListener("load", () => el.cover.classList.remove("swapping"));
     el.cover.addEventListener("error", () => {
       // A cover that will not load is treated as no cover.
+      el.cover.classList.remove("swapping");
       this._badCover = el.cover.getAttribute("src") || "";
       this._refresh();
     });
@@ -935,28 +1094,26 @@ class AlbumGlowCard extends ElementBase {
     this._update();
   }
 
+  _isLight() {
+    const theme = this._config.theme;
+    if (theme !== "auto") return theme === "light";
+    const themes = this._hass && this._hass.themes;
+    return !!themes && themes.darkMode === false;
+  }
+
   // Colours for the card: from the palette sensor when one is set, else
   // picked from the cover. Never waits: until a cover's colours are ready
   // the card keeps the last cover's, or the fallback colour.
-  _palette(cover) {
+  _palette(cover, light) {
     const c = this._config;
-    const fallback = { c1: c.fallback_color, c2: paler(c.fallback_color), c3: null, dots: 0 };
-    const from = (colors) => {
-      const [c1, second, third] = colors;
-      const has2 = !!second && !sameColor(c1, second);
-      return {
-        c1,
-        c2: second || paler(c1),
-        c3: third || null,
-        dots: third ? 3 : has2 ? 2 : 1,
-      };
-    };
+    const arrange = (colors, neutral) => arrangePalette(colors, { accent: c.accent, neutral, light });
+    const fallback = { ...arrange([c.fallback_color], false), dots: 0 };
 
     if (c.palette_entity) {
       const st = this._hass.states[c.palette_entity];
       const a = (st && st.attributes) || {};
       if (!isRgb(a.rgb_color)) return fallback;
-      return from([a.rgb_color, a.rgb_color2, a.rgb_color3].filter(isRgb));
+      return arrange([a.rgb_color, a.rgb_color2, a.rgb_color3].filter(isRgb), false);
     }
 
     if (!cover) {
@@ -971,21 +1128,22 @@ class AlbumGlowCard extends ElementBase {
           if (this._waitingFor === cover) this._refresh();
         });
       }
-      return this._picked || fallback;
+    } else {
+      this._waitingFor = "";
+      this._picked = entry.value;
     }
-    this._waitingFor = "";
-    this._picked = entry.value ? from(entry.value.colors) : null;
-    return this._picked || fallback;
+    return this._picked ? arrange(this._picked.colors, this._picked.neutral) : fallback;
   }
 
   // Everything the card shows, worked out from the entity.
   _model() {
     const c = this._config;
+    const light = this._isLight();
     const st = this._hass.states[c.entity];
-    if (!st) return { missing: true, palette: this._palette("") };
+    if (!st) return { missing: true, light, palette: this._palette("", light) };
     const a = st.attributes || {};
     const state = st.state;
-    const name = a.friendly_name || c.entity;
+    const name = c.name || a.friendly_name || c.entity;
     let cover = a.entity_picture_local || a.entity_picture || "";
     if (cover && this._hass.hassUrl) cover = this._hass.hassUrl(cover);
     const active = ACTIVE_STATES.includes(state);
@@ -996,6 +1154,7 @@ class AlbumGlowCard extends ElementBase {
     const feats = Number(a.supported_features) || 0;
     return {
       idle,
+      light,
       name,
       state,
       title,
@@ -1003,19 +1162,32 @@ class AlbumGlowCard extends ElementBase {
       album: album !== title ? album : "",
       source: a.app_name || a.source || "",
       cover,
-      palette: this._palette(cover),
+      palette: this._palette(cover, light),
       canToggle: !!(feats & (FEAT.PLAY | FEAT.PAUSE)),
       canPrev: !!(feats & FEAT.PREVIOUS),
       canNext: !!(feats & FEAT.NEXT),
       canSeek: !!(feats & FEAT.SEEK),
+      canShuffle: !!(feats & FEAT.SHUFFLE),
+      canRepeat: !!(feats & FEAT.REPEAT),
       canVolume: !!(feats & FEAT.VOLUME_SET) && Number.isFinite(Number(a.volume_level)),
       canMute: !!(feats & FEAT.VOLUME_MUTE),
+      shuffle: !!a.shuffle,
+      repeat: a.repeat || "off",
       volume: Number(a.volume_level) || 0,
       muted: !!a.is_volume_muted,
       duration: Number(a.media_duration) || 0,
       position: Number(a.media_position) || 0,
       positionAt: a.media_position_updated_at || "",
     };
+  }
+
+  // hide_when_idle: the card takes no room while nothing is playing, except
+  // in the dashboard editor, where a card that vanished could not be edited.
+  _setHidden(hide) {
+    hide = hide && !this.preview && !this.editMode;
+    if (hide === this.hasAttribute("hidden")) return;
+    this.toggleAttribute("hidden", hide);
+    this.dispatchEvent(new Event("card-visibility-changed", { bubbles: true, composed: true }));
   }
 
   _update() {
@@ -1029,15 +1201,24 @@ class AlbumGlowCard extends ElementBase {
     if (!this._built) this._build();
     const el = this._el;
     const p = m.palette;
+    const mini = c.layout === "mini";
 
-    el.card.style.setProperty("--c1", p.c1.join(", "));
-    el.card.style.setProperty("--c2", p.c2.join(", "));
-    el.card.style.setProperty("--c3", (p.c3 || p.c2).join(", "));
-    el.card.style.setProperty("--blur", `${c.blur}px`);
-    el.card.style.setProperty("--dim", String(1 - c.darkness));
-    el.card.classList.toggle("compact", !!c.compact);
+    const css = el.card.style;
+    css.setProperty("--c1", p.c1.join(", "));
+    css.setProperty("--c2", p.c2.join(", "));
+    css.setProperty("--c3", (p.c3 || p.c2).join(", "));
+    css.setProperty("--blur", `${c.blur}px`);
+    // The backdrop is dimmed on the dark theme and lifted on the light one.
+    css.setProperty("--dim", String(m.light ? 1 + c.darkness * 0.4 : 1 - c.darkness));
+    css.setProperty("--glow", String(c.glow));
+    css.setProperty("--cover-radius", `${c.cover_radius}px`);
+    css.setProperty("--cover-size", `${c.cover_size}px`);
+    for (const layout of LAYOUTS) el.card.classList.toggle(layout, c.layout === layout);
+    el.card.classList.toggle("light", m.light);
+    el.card.classList.toggle("clickable", c.cover_action !== "none");
 
     const idle = !!(m.missing || m.idle);
+    this._setHidden(idle && c.hide_when_idle);
     el.idle.hidden = !idle;
     for (const k of ["top", "main", "bottom", "volume"]) el[k].hidden = idle;
     el.backdrop.style.backgroundImage = !idle && m.cover
@@ -1054,19 +1235,23 @@ class AlbumGlowCard extends ElementBase {
     const playing = m.state === "playing";
     el.card.classList.toggle("paused", !playing);
 
-    // With no cover, the full layout drops the artwork; the compact one
-    // keeps a placeholder so the row holds its shape.
-    if (m.cover && el.cover.getAttribute("src") !== m.cover) el.cover.src = m.cover;
+    // With no cover, the full layout drops the artwork; the smaller ones
+    // keep a placeholder so the row holds its shape.
+    if (m.cover && el.cover.getAttribute("src") !== m.cover) {
+      if (el.cover.getAttribute("src")) el.cover.classList.add("swapping");
+      el.cover.src = m.cover;
+    }
     el.cover.hidden = !m.cover;
     el.noart.hidden = !!m.cover;
-    el.art.hidden = !m.cover && !c.compact;
+    el.art.hidden = !m.cover && c.layout === "full";
 
     el.title.textContent = m.title;
+    el.title.title = m.title;
     el.artist.textContent = m.artist;
     el.artist.hidden = !m.artist;
     el.album.textContent = m.album;
     el.album.title = m.album;
-    el.album.hidden = !m.album;
+    el.album.hidden = !c.show_album || !m.album;
 
     el.source.textContent = m.source;
     el.pill.hidden = !c.show_source || !m.source;
@@ -1088,8 +1273,16 @@ class AlbumGlowCard extends ElementBase {
     el.next.hidden = !m.canNext;
     el["toggle-icon"].setAttribute("d", playing ? ICON.pause : ICON.play);
     el.toggle.setAttribute("aria-label", playing ? "Pause" : "Play");
-    el.controls.hidden = !c.show_controls || !(m.canToggle || m.canPrev || m.canNext);
-    el.bottom.hidden = el.swatches.hidden && el.controls.hidden;
+    el.shuffle.hidden = !c.show_shuffle_repeat || !m.canShuffle;
+    el.shuffle.classList.toggle("active", m.shuffle);
+    el.shuffle.setAttribute("aria-pressed", String(m.shuffle));
+    el.repeat.hidden = !c.show_shuffle_repeat || !m.canRepeat;
+    el.repeat.classList.toggle("active", m.repeat !== "off");
+    el["repeat-icon"].setAttribute("d", m.repeat === "one" ? ICON.repeatOne : ICON.repeat);
+    el.repeat.setAttribute("aria-label", `Repeat: ${m.repeat}`);
+    const anyControl = m.canToggle || m.canPrev || m.canNext || !el.shuffle.hidden || !el.repeat.hidden;
+    el.controls.hidden = !c.show_controls || !anyControl;
+    el.bottom.hidden = (el.swatches.hidden || mini) && el.controls.hidden;
 
     el.volume.hidden = !c.show_volume || !m.canVolume;
     el.mute.hidden = !m.canMute;

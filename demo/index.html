@@ -31,11 +31,11 @@ built from the card's own <code>getConfigForm()</code> schema. Drop an image any
 <div id="log"></div>
 
 <script type="module">
-import "../album-glow-card.js";
+import { DEFAULTS } from "../album-glow-card.js";
 
-const FULL = 1 | 2 | 4 | 8 | 16 | 32 | 16384; // pause, seek, volume, mute, prev, next, play
+const FULL = 1 | 2 | 4 | 8 | 16 | 32 | 16384 | 32768 | 262144; // pause, seek, volume, mute, prev, next, play, shuffle, repeat
 const ago = (s) => new Date(Date.now() - s * 1000).toISOString();
-const player = (state, attrs) => ({ state, attributes: { supported_features: FULL, volume_level: 0.4, is_volume_muted: false, ...attrs } });
+const player = (state, attrs) => ({ state, attributes: { supported_features: FULL, volume_level: 0.4, is_volume_muted: false, shuffle: false, repeat: "off", ...attrs } });
 
 const TRACKS = [
   { media_title: "Around Again", media_artist: "The Paper Cartographers", media_album_name: "Small Planet", entity_picture: "covers/globe.svg", media_duration: 214 },
@@ -55,13 +55,14 @@ const states = {
   "media_player.study": player("playing", { friendly_name: "Study", ...track(4, 95) }),
   "media_player.patio": player("playing", { friendly_name: "Patio", ...track(2, 40) }),
   "media_player.garage": player("unavailable", { friendly_name: "Garage" }),
+  "media_player.attic": player("playing", { friendly_name: "Attic", ...track(2, 12), media_title: "A Very Long Song Title That Goes On and On (Extended Anniversary Remaster, Live at the Old Observatory)", media_artist: "The Exceptionally Long-Named Orchestra of Somewhere, featuring Several Guests", media_album_name: "An Album Whose Name Also Will Not Fit on One Line of a Card" }),
   "sensor.cover_palette": { state: "ok", attributes: { rgb_color: [255, 190, 80], rgb_color2: [240, 100, 150], rgb_color3: [150, 120, 240] } },
 };
 
 const cards = [];
 const log = document.getElementById("log");
 function push() {
-  const hass = { states: { ...states }, callService, hassUrl: (p) => p };
+  const hass = { states: { ...states }, callService, hassUrl: (p) => p, themes: { darkMode: !document.body.classList.contains("light") } };
   for (const c of cards) c.hass = hass;
 }
 function callService(domain, service, data) {
@@ -84,6 +85,10 @@ function callService(domain, service, data) {
     a.volume_level = data.volume_level;
   } else if (service === "volume_mute") {
     a.is_volume_muted = data.is_volume_muted;
+  } else if (service === "shuffle_set") {
+    a.shuffle = data.shuffle;
+  } else if (service === "repeat_set") {
+    a.repeat = data.repeat;
   }
   states[data.entity_id] = { state, attributes: a };
   push();
@@ -135,7 +140,7 @@ function editorFor(card, config) {
     };
     if (kind === "boolean") {
       label.className = "check";
-      input = Object.assign(document.createElement("input"), { type: "checkbox", checked: config[f.name] ?? (f.name !== "compact" && f.name !== "show_volume") });
+      input = Object.assign(document.createElement("input"), { type: "checkbox", checked: config[f.name] ?? DEFAULTS[f.name] });
       input.onchange = () => set(input.checked);
       label.append(input, text);
     } else if (kind === "entity") {
@@ -146,8 +151,18 @@ function editorFor(card, config) {
       input.onchange = () => set(input.value);
       label.append(text, input);
     } else if (kind === "number") {
-      input = Object.assign(document.createElement("input"), { type: "range", min: opts.min, max: opts.max, step: opts.step, value: config[f.name] ?? (f.name === "blur" ? 36 : 0.45) });
+      input = Object.assign(document.createElement("input"), { type: "range", min: opts.min, max: opts.max, step: opts.step, value: config[f.name] ?? DEFAULTS[f.name] });
       input.oninput = () => set(Number(input.value));
+      label.append(text, input);
+    } else if (kind === "select") {
+      input = document.createElement("select");
+      for (const o of opts.options) input.add(new Option(o.label, o.value));
+      input.value = config[f.name] ?? DEFAULTS[f.name];
+      input.onchange = () => set(input.value);
+      label.append(text, input);
+    } else if (kind === "text") {
+      input = Object.assign(document.createElement("input"), { type: "text", value: config[f.name] ?? "" });
+      input.oninput = () => set(input.value);
       label.append(text, input);
     } else if (kind === "color_rgb") {
       input = Object.assign(document.createElement("input"), { type: "color", value: "#82aaff" });
@@ -175,24 +190,42 @@ if (shot !== null) {
     hero: [
       { entity: "media_player.living_room" },
       { entity: "media_player.kitchen", show_volume: true },
-      [{ entity: "media_player.patio", compact: true }, { entity: "media_player.den", compact: true }],
+      [{ entity: "media_player.patio", layout: "compact" }, { entity: "media_player.den", layout: "compact" }],
     ],
     picker: [
       { entity: "media_player.patio" },
       { entity: "media_player.den" },
       { entity: "media_player.study" },
     ],
-    compact: [
-      { entity: "media_player.living_room", compact: true },
-      { entity: "media_player.kitchen", compact: true, show_volume: true },
-      { entity: "media_player.study", compact: true, show_swatches: false, show_source: false },
+    layouts: [
+      { entity: "media_player.living_room", layout: "compact", show_shuffle_repeat: true },
+      { entity: "media_player.kitchen", layout: "compact", show_volume: true, show_swatches: false, show_source: false },
+      [{ entity: "media_player.patio", layout: "mini" }, { entity: "media_player.den", layout: "mini" }, { entity: "media_player.study", layout: "mini" }],
+    ],
+    light: [
+      { entity: "media_player.patio", theme: "light" },
+      { entity: "media_player.kitchen", theme: "light", show_volume: true },
+      [{ entity: "media_player.living_room", theme: "light", layout: "compact" }, { entity: "media_player.study", theme: "light", layout: "mini" }, { entity: "media_player.den", theme: "light", layout: "mini" }],
     ],
     states: [
       { entity: "media_player.radio", show_volume: true },
       [{ entity: "media_player.bedroom" }, { entity: "media_player.garage" }],
-      { entity: "media_player.radio", compact: true },
+      { entity: "media_player.radio", layout: "compact" },
+    ],
+    // Your own track: put track.json (media_player attributes) and its cover
+    // in demo/local/, which git ignores.
+    real: [
+      { entity: "media_player.living_room" },
+      [{ entity: "media_player.living_room", layout: "compact", show_volume: true }, { entity: "media_player.living_room", layout: "mini" }, { entity: "media_player.living_room", layout: "mini", theme: "light" }],
+      { entity: "media_player.living_room", theme: "light" },
     ],
   };
+  if (shot === "real") {
+    const own = await fetch("local/track.json").then((r) => r.json());
+    states["media_player.living_room"] = player("playing", { friendly_name: "Living Room", ...own, media_position_updated_at: ago(0) });
+  }
+  if (document.body.classList.contains("light")) document.body.style.background = "#e9eaef";
+  if (shot === "light") document.body.style.background = "#e9eaef";
   const build = () => {
     for (const column of LAYOUTS[shot] || LAYOUTS.hero) {
       const stack = document.createElement("div");
@@ -210,7 +243,7 @@ if (shot !== null) {
     cards.length = 0;
     build();
     push();
-  }, 1500);
+  }, 3000);
 } else {
   first = add("Playing, three colours", { entity: "media_player.living_room" }, true);
   add("Paused", { entity: "media_player.kitchen" });
@@ -218,9 +251,21 @@ if (shot !== null) {
   add("No artwork, play/pause only", { entity: "media_player.radio", show_volume: true });
   add("Black cover with pink specks (specks ignored), volume", { entity: "media_player.den", show_volume: true });
   add("Greyscale cover (neutral tint)", { entity: "media_player.study" });
-  add("Compact", { entity: "media_player.patio", compact: true });
-  add("Compact, no artwork", { entity: "media_player.radio", compact: true });
-  add("Compact with volume, no swatches or source", { entity: "media_player.kitchen", compact: true, show_volume: true, show_swatches: false, show_source: false });
+  add("Compact (older `compact: true` spelling)", { entity: "media_player.patio", compact: true });
+  add("Compact, no artwork", { entity: "media_player.radio", layout: "compact" });
+  add("Compact with volume, no swatches or source", { entity: "media_player.kitchen", layout: "compact", show_volume: true, show_swatches: false, show_source: false });
+  add("Mini", { entity: "media_player.living_room", layout: "mini" });
+  add("Mini, no artwork", { entity: "media_player.radio", layout: "mini" });
+  add("Mini, idle", { entity: "media_player.bedroom", layout: "mini" });
+  add("Light theme", { entity: "media_player.patio", theme: "light", show_volume: true, show_shuffle_repeat: true });
+  add("Light theme, compact, greyscale cover", { entity: "media_player.study", theme: "light", layout: "compact" });
+  add("Light theme, mini", { entity: "media_player.kitchen", theme: "light", layout: "mini" });
+  add("Shuffle and repeat, accent: secondary", { entity: "media_player.living_room", show_shuffle_repeat: true, accent: "secondary" });
+  add("Compact with shuffle and repeat, accent: tertiary, big round cover", { entity: "media_player.patio", layout: "compact", show_shuffle_repeat: true, accent: "tertiary", cover_size: 112, cover_radius: 56 });
+  add("No album line, no glow, square cover, cover click plays/pauses", { entity: "media_player.kitchen", show_album: false, glow: 0, cover_radius: 0, cover_action: "play-pause" });
+  add("hide_when_idle (hidden: only this caption shows)", { entity: "media_player.bedroom", hide_when_idle: true });
+  add("Long title and names", { entity: "media_player.attic" });
+  add("Long title, compact", { entity: "media_player.attic", layout: "compact" });
   add("palette_entity: colours from a sensor", { entity: "media_player.study", palette_entity: "sensor.cover_palette" });
   add("Unavailable", { entity: "media_player.garage" });
   add("Entity not found", { entity: "media_player.nope" });
