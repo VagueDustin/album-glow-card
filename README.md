@@ -4,12 +4,12 @@
 
 **A now-playing card for Home Assistant that takes its colours from the album cover.**
 
-[![HACS: Custom](https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white)](https://hacs.xyz/)
+[![Home Assistant Marketplace: custom repository](https://img.shields.io/badge/Marketplace-Custom_repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/integrations/marketplace/)
 [![Version](https://img.shields.io/github/package-json/v/VagueDustin/album-glow-card?style=for-the-badge&label=version&color=d9534f)](https://github.com/VagueDustin/album-glow-card/blob/main/package.json)
 [![Tests](https://img.shields.io/github/actions/workflow/status/VagueDustin/album-glow-card/test.yml?style=for-the-badge&label=tests)](https://github.com/VagueDustin/album-glow-card/actions/workflows/test.yml)
 [![Licence: MIT](https://img.shields.io/github/license/VagueDustin/album-glow-card?style=for-the-badge&color=59cec2)](LICENSE)
 
-[![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=VagueDustin&repository=album-glow-card&category=plugin)
+[![Open this repository in the Marketplace on your Home Assistant.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=VagueDustin&repository=album-glow-card&category=plugin)
 
 [Install](#install) · [Use](#use) · [Options](#options) · [How the colours are picked](#how-the-colours-are-picked) · [Questions](#questions) · [Develop](#develop)
 
@@ -77,11 +77,26 @@ A blurred copy of the cover sits behind the card. The artist line, source pill, 
 
 ## Install
 
-### HACS (recommended)
+### Marketplace (recommended)
 
-[![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=VagueDustin&repository=album-glow-card&category=plugin)
+For Home Assistant 2026.11 or newer, where the Marketplace is built in.
+
+[![Open this repository in the Marketplace on your Home Assistant.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=VagueDustin&repository=album-glow-card&category=plugin)
 
 Select the button above, or add the repository by hand:
+
+1. Go to **Settings** > **Marketplace**.
+2. In the upper-right corner, select **Add from link**.
+3. Under **GitHub link**, enter `https://github.com/VagueDustin/album-glow-card`, then select **Add**.
+4. If you are asked for a type, choose the one for dashboards, then select **Add** again.
+5. Open **Album Glow Card**, select **Install**, check the version, then select **Install** again.
+6. Reload the browser.
+
+The Marketplace adds the dashboard resource for you. If you manage dashboard resources in YAML, it shows you the line to add instead.
+
+### HACS
+
+For Home Assistant 2026.10 or older. The Marketplace replaced HACS in 2026.11, and HACS can't be installed on newer versions.
 
 1. In Home Assistant, open **HACS**.
 2. Open the menu (⋮) and choose **Custom repositories**.
