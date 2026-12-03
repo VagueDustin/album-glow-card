@@ -199,6 +199,8 @@ cover_radius: 12
 cover_size: 84
 fallback_color: "#82aaff"
 palette_entity: ""
+cover_entity: ""
+cover_url: ""
 ```
 
 </details>
@@ -248,6 +250,8 @@ The mini layout never shows the source pill, playing state, album, swatches, pre
 | --- | --- | --- | --- |
 | `cover_action` | string | `more-info` | What clicking the cover does: `more-info` opens the entity's dialog, `play-pause` toggles playback, `none` does nothing. |
 | `palette_entity` | string | none | Take the colours from this entity instead of picking them in the browser. See [below](#colours-from-a-sensor). |
+| `cover_entity` | string | none | Show this entity's picture instead of the player's. See [below](#cover-from-somewhere-else). |
+| `cover_url` | string | none | Show the image at this address instead of the player's picture. See [below](#cover-from-somewhere-else). |
 
 `compact: true` from version 0.1 still works and means `layout: compact`.
 
@@ -262,6 +266,29 @@ If you already work out cover colours on the server, for example to drive lights
 | `rgb_color3` | `[r, g, b]`, the third colour. Optional. |
 
 The colours are used as given. If `rgb_color` is missing, the card uses `fallback_color`.
+
+### Cover from somewhere else
+
+By default the card shows the player's own picture. Two options change that, for players that report no artwork, low-quality artwork, or artwork your browser can't reach.
+
+| Option | What the card shows | When it is fetched again |
+| --- | --- | --- |
+| `cover_url` | The image at a fixed address: a path on your Home Assistant such as `/local/cover.png`, or a full URL. | When the track changes (title, artist, album or content id). If `palette_entity` is set, also whenever that entity's state or attributes change. |
+| `cover_entity` | The picture of another entity, such as an image or camera entity. | When that entity's state changes, or its picture address does. |
+
+If both are set, `cover_url` wins. If `cover_entity` has no picture, the card uses the player's.
+
+```yaml
+type: custom:album-glow-card
+entity: media_player.living_room
+cover_url: /local/cover.png
+```
+
+- The backdrop and the colours come from the image that is shown, unless `palette_entity` supplies the colours.
+- To fetch a fixed address again, the card adds an `agc` parameter to it. An address that already has a query string keeps it.
+- The new image is loaded out of sight and swapped in when it is ready, so fetching an unchanged picture again doesn't make the card blink.
+- With `cover_url` and no `palette_entity`, the card fetches the image as soon as the track changes. If the file is written a moment later, the card can show the previous picture until the next track. Use `cover_entity` with an image entity, or set `palette_entity` to a sensor that updates after the file is written, to avoid this.
+- A full URL on another site must allow cross-origin reading for the colours to be picked from it. If it doesn't, the image still shows and the card uses `fallback_color`.
 
 ## How the colours are picked
 

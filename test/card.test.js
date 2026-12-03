@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULTS, normalizeConfig, arrangePalette, rgbToHls, toOklab,
-  editorForm, editorData, editorConfig,
+  editorForm, editorData, editorConfig, bustUrl, coverAddress,
 } from "../album-glow-card.js";
 
 const RED = [217, 83, 79], BLUE = [75, 134, 220], GREEN = [92, 204, 121];
@@ -140,4 +140,88 @@ test("editorConfig: a cleared field is removed", () => {
   const saved = { entity: "e", palette_entity: "sensor.p", name: "Den" };
   const out = editorConfig({ ...editorData(saved), palette_entity: undefined, name: "" }, saved);
   assert.deepEqual(out, { entity: "e" });
+});
+
+test("bustUrl adds a parameter without breaking the address", () => {
+  assert.equal(bustUrl("/local/cover.png", "a"), "/local/cover.png?agc=a");
+  assert.equal(bustUrl("/local/cover.png?size=2", "a"), "/local/cover.png?size=2&agc=a");
+  assert.equal(bustUrl("https://example.com/c.jpg?x=1#top", "a"), "https://example.com/c.jpg?x=1&agc=a#top");
+  assert.equal(bustUrl("/c.png#top", "a"), "/c.png?agc=a#top");
+  // A parameter it added before is replaced, not stacked.
+  assert.equal(bustUrl(bustUrl("/c.png?x=1", "a"), "b"), "/c.png?x=1&agc=b");
+  assert.equal(bustUrl(bustUrl("/c.png", "a"), "b"), "/c.png?agc=b");
+  assert.equal(bustUrl("/c.png?agc=old&x=1", "b"), "/c.png?x=1&agc=b");
+  assert.equal(bustUrl("data:image/png;base64,AAAA", "a"), "data:image/png;base64,AAAA");
+  assert.equal(bustUrl("blob:https://example.com/1234", "a"), "blob:https://example.com/1234");
+});
+
+const playing = (attrs) => ({ state: "playing", attributes: { media_title: "One", media_artist: "A", media_album_name: "Alb", ...attrs } });
+
+test("coverAddress: the player's own picture is the default, untouched", () => {
+  const c = normalizeConfig({ entity: "media_player.x" });
+  assert.equal(coverAddress(c, { "media_player.x": playing({ entity_picture: "/api/p?token=1" }) }), "/api/p?token=1");
+  assert.equal(coverAddress(c, { "media_player.x": playing({ entity_picture: "/a", entity_picture_local: "/b" }) }), "/b");
+  assert.equal(coverAddress(c, { "media_player.x": playing({}) }), "");
+  assert.equal(coverAddress(c, {}), "");
+});
+
+test("coverAddress: cover_url wins, then cover_entity, then the player", () => {
+  const states = {
+    "media_player.x": playing({ entity_picture: "/own.png" }),
+    "image.cover": { state: "2026-01-01T00:00:00", attributes: { entity_picture: "/api/image_proxy/image.cover?token=t" } },
+    "sensor.plain": { state: "5", attributes: {} },
+  };
+  const both = normalizeConfig({ entity: "media_player.x", cover_url: "/local/cover.png", cover_entity: "image.cover" });
+  assert.match(coverAddress(both, states), /^\/local\/cover\.png\?agc=\w+$/);
+  const ent = normalizeConfig({ entity: "media_player.x", cover_entity: "image.cover" });
+  assert.match(coverAddress(ent, states), /^\/api\/image_proxy\/image\.cover\?token=t&agc=\w+$/);
+  // An entity with no picture, or one that does not exist, falls back to the player.
+  assert.equal(coverAddress(normalizeConfig({ entity: "media_player.x", cover_entity: "sensor.plain" }), states), "/own.png");
+  assert.equal(coverAddress(normalizeConfig({ entity: "media_player.x", cover_entity: "image.gone" }), states), "/own.png");
+});
+
+test("coverAddress: cover_url is fetched again when the track changes, and only then", () => {
+  const c = normalizeConfig({ entity: "media_player.x", cover_url: "/local/cover.png?v=2" });
+  const at = (attrs, state = "playing") => coverAddress(c, { "media_player.x": { ...playing(attrs), state } });
+  const base = at({});
+  assert.match(base, /^\/local\/cover\.png\?v=2&agc=\w+$/);
+  assert.equal(at({}), base);
+  assert.equal(at({ media_position: 50, volume_level: 0.2 }), base);
+  assert.equal(at({}, "paused"), base);
+  assert.notEqual(at({ media_title: "Two" }), base);
+  assert.notEqual(at({ media_artist: "B" }), base);
+  assert.notEqual(at({ media_album_name: "Other" }), base);
+  assert.notEqual(at({ media_content_id: "id-2" }), base);
+});
+
+test("coverAddress: cover_url is also fetched again when palette_entity changes", () => {
+  const c = normalizeConfig({ entity: "media_player.x", cover_url: "/local/cover.png", palette_entity: "sensor.p" });
+  const at = (sensor) => coverAddress(c, { "media_player.x": playing({}), "sensor.p": sensor });
+  const base = at({ state: "ok", attributes: { rgb_color: [1, 2, 3] } });
+  assert.equal(at({ state: "ok", attributes: { rgb_color: [1, 2, 3] } }), base);
+  assert.notEqual(at({ state: "ok", attributes: { rgb_color: [9, 2, 3] } }), base);
+  assert.notEqual(at({ state: "ok2", attributes: { rgb_color: [1, 2, 3] } }), base);
+  // Without palette_entity the sensor is ignored.
+  const plain = normalizeConfig({ entity: "media_player.x", cover_url: "/local/cover.png" });
+  const one = coverAddress(plain, { "media_player.x": playing({}), "sensor.p": { state: "a", attributes: {} } });
+  const two = coverAddress(plain, { "media_player.x": playing({}), "sensor.p": { state: "b", attributes: {} } });
+  assert.equal(one, two);
+});
+
+test("coverAddress: cover_entity is fetched again when that entity's state changes", () => {
+  const c = normalizeConfig({ entity: "media_player.x", cover_entity: "image.cover" });
+  const at = (state, title) => coverAddress(c, {
+    "media_player.x": playing({ media_title: title }),
+    "image.cover": { state, attributes: { entity_picture: "/api/img?token=t" } },
+  });
+  assert.equal(at("t1", "One"), at("t1", "Two"));
+  assert.notEqual(at("t1", "One"), at("t2", "One"));
+});
+
+test("the editor offers the cover options and strips them when empty", () => {
+  const names = JSON.stringify(editorForm().schema);
+  assert.ok(names.includes('"cover_entity"') && names.includes('"cover_url"'));
+  const saved = { entity: "e", cover_url: "/local/cover.png" };
+  assert.deepEqual(editorConfig({ ...editorData(saved), cover_url: "" }, saved), { entity: "e" });
+  assert.deepEqual(editorConfig({ ...editorData(saved), cover_entity: "image.c" }, saved), { entity: "e", cover_url: "/local/cover.png", cover_entity: "image.c" });
 });

@@ -56,6 +56,7 @@ const states = {
   "media_player.patio": player("playing", { friendly_name: "Patio", ...track(2, 40) }),
   "media_player.garage": player("unavailable", { friendly_name: "Garage" }),
   "media_player.attic": player("playing", { friendly_name: "Attic", ...track(2, 12), media_title: "A Very Long Song Title That Goes On and On (Extended Anniversary Remaster, Live at the Old Observatory)", media_artist: "The Exceptionally Long-Named Orchestra of Somewhere, featuring Several Guests", media_album_name: "An Album Whose Name Also Will Not Fit on One Line of a Card" }),
+  "image.cover": { state: "2026-01-01T00:00:00", attributes: { entity_picture: "covers/dusk.svg?token=demo" } },
   "sensor.cover_palette": { state: "ok", attributes: { rgb_color: [255, 190, 80], rgb_color2: [240, 100, 150], rgb_color3: [150, 120, 240] } },
 };
 
@@ -272,6 +273,9 @@ if (shot !== null) {
   add("Long title and names", { entity: "media_player.attic" });
   add("Long title, compact", { entity: "media_player.attic", layout: "compact" });
   add("palette_entity: colours from a sensor", { entity: "media_player.study", palette_entity: "sensor.cover_palette" });
+  add("cover_url: a fixed address, on a player with no artwork", { entity: "media_player.radio", cover_url: "covers/night.svg?size=1" });
+  add("cover_entity: another entity's picture instead of the player's", { entity: "media_player.den", cover_entity: "image.cover" });
+  add("cover_url with palette_entity", { entity: "media_player.study", cover_url: "covers/ember.svg", palette_entity: "sensor.cover_palette" });
   add("Unavailable", { entity: "media_player.garage" });
   add("Entity not found", { entity: "media_player.nope" });
   add("Blur 0, darkness 0.2, no progress or controls", { entity: "media_player.patio", blur: 0, darkness: 0.2, show_progress: false, show_controls: false });

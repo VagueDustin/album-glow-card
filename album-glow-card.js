@@ -13,7 +13,7 @@
  * https://github.com/VagueDustin/album-glow-card
  */
 
-export const VERSION = "0.2.1";
+export const VERSION = "0.3.0";
 
 /* ======================================================================== *
  *  Colour picker
@@ -566,6 +566,8 @@ export const DEFAULTS = Object.freeze({
   theme: "dark",
   accent: "primary",
   palette_entity: "",
+  cover_entity: "",
+  cover_url: "",
   fallback_color: [130, 170, 255],
   blur: 36,
   darkness: 0.45,
@@ -677,8 +679,6 @@ const STYLE = `
   .noart svg { width: 40%; height: 40%; }
   .clickable .cover, .clickable .noart { cursor: pointer; }
   .paused .cover, .paused .noart { opacity: 0.8; }
-  /* A new cover fades in once it has loaded. */
-  .cover.swapping { opacity: 0; }
 
   .meta { min-width: 0; }
   .title {
@@ -859,9 +859,60 @@ export function normalizeConfig(config) {
   c.glow = clamp(c.glow, 0, 1, DEFAULTS.glow);
   c.cover_radius = clamp(c.cover_radius, 0, 200, DEFAULTS.cover_radius);
   c.cover_size = clamp(c.cover_size, 40, 240, DEFAULTS.cover_size);
-  c.name = typeof c.name === "string" ? c.name : "";
+  for (const key of ["name", "palette_entity", "cover_entity", "cover_url"]) {
+    c[key] = typeof c[key] === "string" ? c[key].trim() : "";
+  }
   delete c.compact;
   return c;
+}
+
+/**
+ * `url` with an `agc=<key>` parameter added, so the browser fetches it again
+ * when the key changes. Works for addresses that already have a query
+ * string or a #fragment, and replaces an `agc` this function added earlier.
+ */
+export function bustUrl(url, key) {
+  if (/^(data|blob):/i.test(url)) return url; // these can't take a query string
+  const hashAt = url.indexOf("#");
+  const fragment = hashAt < 0 ? "" : url.slice(hashAt);
+  let base = hashAt < 0 ? url : url.slice(0, hashAt);
+  base = base.replace(/([?&])agc=[^&]*(&|$)/, (m, lead, tail) => (tail ? lead : "")).replace(/[?&]$/, "");
+  return `${base}${base.includes("?") ? "&" : "?"}agc=${encodeURIComponent(key)}${fragment}`;
+}
+
+// A short, stable fingerprint of a string (djb2, base 36).
+function fingerprint(text) {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/**
+ * The address of the cover to show, before it is made absolute.
+ *   1. `cover_url`, a fixed address. Because the address never changes, it
+ *      is re-fetched when the picture has probably changed: when the track
+ *      changes (title, artist, album or content id), and when the state or
+ *      attributes of `palette_entity` change, if one is set.
+ *   2. `cover_entity`, another entity's picture, re-fetched when that
+ *      entity's state changes. Used only if the entity has a picture.
+ *   3. The player's own picture.
+ * Returns "" when there is none.
+ */
+export function coverAddress(config, states) {
+  const attrs = (id) => (states[id] && states[id].attributes) || {};
+  const picture = (a) => a.entity_picture_local || a.entity_picture || "";
+  const a = attrs(config.entity);
+  if (config.cover_url) {
+    const track = [a.media_title, a.media_artist, a.media_album_name, a.media_content_id];
+    const palette = config.palette_entity && states[config.palette_entity];
+    const key = JSON.stringify([track, palette ? [palette.state, palette.attributes] : null]);
+    return bustUrl(config.cover_url, fingerprint(key));
+  }
+  const other = config.cover_entity && states[config.cover_entity];
+  if (other && picture(attrs(config.cover_entity))) {
+    return bustUrl(picture(attrs(config.cover_entity)), fingerprint(String(other.state)));
+  }
+  return picture(a);
 }
 
 const toward = (rgb, target, share) => rgb.map((v) => Math.round(v + (target - v) * share));
@@ -926,6 +977,8 @@ export function editorForm() {
     accent: "Accent colour",
     cover_action: "When the cover is clicked",
     palette_entity: "Palette sensor (optional)",
+    cover_entity: "Cover from another entity (optional)",
+    cover_url: "Cover from a fixed address (optional)",
     fallback_color: "Fallback colour",
     blur: "Backdrop blur",
     darkness: "Backdrop darkness",
@@ -948,6 +1001,10 @@ export function editorForm() {
     palette_entity:
       "A sensor with rgb_color, rgb_color2 and rgb_color3 attributes. Leave empty to pick colours from the cover in the browser.",
     fallback_color: "Used when there is no cover, or its colours can't be read.",
+    cover_entity:
+      "Any entity with a picture, such as an image or camera entity. Leave empty to use the player's own picture.",
+    cover_url:
+      "A path such as /local/cover.png, or a full URL. Fetched again when the track changes. Wins over the entity above.",
   };
   const select = (name, options) => ({
     name,
@@ -990,6 +1047,8 @@ export function editorForm() {
       { name: "fallback_color", selector: { color_rgb: {} } },
       { name: "name", selector: { text: {} } },
       { name: "palette_entity", selector: { entity: { domain: "sensor" } } },
+      { name: "cover_entity", selector: { entity: {} } },
+      { name: "cover_url", selector: { text: {} } },
     ],
     computeLabel: (field) => LABELS[field.name] || field.name,
     computeHelper: (field) => HELP[field.name],
@@ -1096,6 +1155,8 @@ class AlbumGlowCard extends ElementBase {
     this._picked = null; // last palette picked from a cover
     this._waitingFor = ""; // cover URL whose palette this card is waiting on
     this._badCover = ""; // cover URL that failed to load
+    this._wanted = ""; // cover URL the card should be showing
+    this._shown = ""; // cover URL it is showing
     this._dragging = false; // volume slider in the user's hand
   }
 
@@ -1179,14 +1240,46 @@ class AlbumGlowCard extends ElementBase {
     };
     el.cover.addEventListener("click", coverClick);
     el.noart.addEventListener("click", coverClick);
-    el.cover.addEventListener("load", () => el.cover.classList.remove("swapping"));
-    el.cover.addEventListener("error", () => {
-      // A cover that will not load is treated as no cover.
-      el.cover.classList.remove("swapping");
-      this._badCover = el.cover.getAttribute("src") || "";
-      this._refresh();
-    });
+    el.cover.addEventListener("error", () => this._coverFailed(el.cover.getAttribute("src") || ""));
     this._built = true;
+  }
+
+  // A cover that will not load is treated as no cover.
+  _coverFailed(url) {
+    if (!url || url !== this._wanted) return;
+    this._badCover = url;
+    this._shown = "";
+    this._refresh();
+  }
+
+  // Puts a cover on the card and behind it. The first cover goes straight
+  // in. A later one is loaded out of sight first and swapped in when ready,
+  // so a re-fetch of an unchanged picture shows no blink, and the backdrop
+  // and the cover always change together.
+  _setCover(url) {
+    const el = this._el;
+    if (!url) {
+      this._wanted = this._shown = "";
+      el.backdrop.style.backgroundImage = "none";
+      return;
+    }
+    if (url === this._wanted) return;
+    this._wanted = url;
+    const show = () => {
+      if (this._wanted !== url) return;
+      this._shown = url;
+      el.cover.src = url;
+      el.backdrop.style.backgroundImage =
+        `url("${url.replace(/["\\\n]/g, (ch) => encodeURIComponent(ch))}")`;
+    };
+    if (!this._shown) {
+      show();
+      return;
+    }
+    const next = new Image();
+    next.onload = show;
+    next.onerror = () => this._coverFailed(url);
+    next.src = url;
   }
 
   _call(service, data = {}) {
@@ -1248,7 +1341,7 @@ class AlbumGlowCard extends ElementBase {
     const a = st.attributes || {};
     const state = st.state;
     const name = c.name || a.friendly_name || c.entity;
-    let cover = a.entity_picture_local || a.entity_picture || "";
+    let cover = coverAddress(c, this._hass.states);
     if (cover && this._hass.hassUrl) cover = this._hass.hassUrl(cover);
     const active = ACTIVE_STATES.includes(state);
     const idle = !active || (!a.media_title && !cover);
@@ -1325,9 +1418,7 @@ class AlbumGlowCard extends ElementBase {
     this._setHidden(idle && c.hide_when_idle);
     el.idle.hidden = !idle;
     for (const k of ["top", "main", "bottom", "volume"]) el[k].hidden = idle;
-    el.backdrop.style.backgroundImage = !idle && m.cover
-      ? `url("${m.cover.replace(/["\\\n]/g, (ch) => encodeURIComponent(ch))}")`
-      : "none";
+    this._setCover(idle ? "" : m.cover);
     if (idle) {
       el.progress.hidden = true;
       el["idle-text"].textContent = m.missing
@@ -1341,10 +1432,6 @@ class AlbumGlowCard extends ElementBase {
 
     // With no cover, the full layout drops the artwork; the smaller ones
     // keep a placeholder so the row holds its shape.
-    if (m.cover && el.cover.getAttribute("src") !== m.cover) {
-      if (el.cover.getAttribute("src")) el.cover.classList.add("swapping");
-      el.cover.src = m.cover;
-    }
     el.cover.hidden = !m.cover;
     el.noart.hidden = !!m.cover;
     el.art.hidden = !m.cover && c.layout === "full";
