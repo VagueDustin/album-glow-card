@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <rect width="640" height="640" fill="#050506"/>
+  <path d="M320 120c60 90 150 150 120 270-20 80-90 130-150 110-80-20-130-110-90-200 20-50 80-90 120-180z" fill="#c4161c"/>
+  <path d="M320 280c30 50 70 80 50 140-10 40-50 60-80 40-40-20-50-70-30-110 10-20 40-40 60-70z" fill="#050506"/>
+  <!-- specks: bright, saturated, and far too small to be the cover's colour -->
+  <g fill="#ff2fa0">
+    <circle cx="90" cy="80" r="2"/><circle cx="540" cy="110" r="2"/><circle cx="70" cy="520" r="2"/>
+    <circle cx="570" cy="560" r="2"/><circle cx="150" cy="300" r="2"/><circle cx="520" cy="330" r="2"/>
+  </g>
+</svg>

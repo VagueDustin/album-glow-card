@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>album-glow-card demo</title>
+<style>
+  body { margin: 0; padding: 24px; background: #0e0f13; color: #d8dae2; font: 14px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 20px; color: #9a9db0; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; align-items: start; }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; color: #9a9db0; }
+  .editor { background: #191b22; border: 1px solid #2a2d3a; border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+  .editor label { display: grid; gap: 4px; font-size: 12px; color: #b9bccb; }
+  .editor label.check { display: flex; align-items: center; gap: 8px; }
+  .editor .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .editor small { color: #7d8196; }
+  .editor select, .editor input[type=text] { background: #0e0f13; color: inherit; border: 1px solid #2a2d3a; border-radius: 6px; padding: 6px; }
+  pre { margin: 0; font-size: 11px; color: #9a9db0; white-space: pre-wrap; }
+  #log { margin-top: 20px; font-size: 12px; color: #9a9db0; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<h1>album-glow-card demo</h1>
+<p class="lead">The card running outside Home Assistant against a mocked <code>hass</code> object.
+The covers are drawings made for this page. The form is a stand-in for Home Assistant's editor,
+built from the card's own <code>getConfigForm()</code> schema. Drop an image anywhere to try your own cover on the first card.</p>
+
+<div class="grid" id="grid"></div>
+<div id="log"></div>
+
+<script type="module">
+import "../album-glow-card.js";
+
+const FULL = 1 | 2 | 4 | 8 | 16 | 32 | 16384; // pause, seek, volume, mute, prev, next, play
+const ago = (s) => new Date(Date.now() - s * 1000).toISOString();
+const player = (state, attrs) => ({ state, attributes: { supported_features: FULL, volume_level: 0.4, is_volume_muted: false, ...attrs } });
+
+const TRACKS = [
+  { media_title: "Around Again", media_artist: "The Paper Cartographers", media_album_name: "Small Planet", entity_picture: "covers/globe.svg", media_duration: 214 },
+  { media_title: "Northern Signal", media_artist: "Aurora Station", media_album_name: "Night Shift on the Ridge", entity_picture: "covers/night.svg", media_duration: 251 },
+  { media_title: "Golden Hour, Slowly", media_artist: "Pilar Vance", media_album_name: "Dusk Tapes", entity_picture: "covers/dusk.svg", media_duration: 188 },
+  { media_title: "Coal Heart", media_artist: "Ash & Iron", media_album_name: "Ember", entity_picture: "covers/ember.svg", media_duration: 305 },
+  { media_title: "Halftone", media_artist: "Grey Meridian", media_album_name: "Mono", entity_picture: "covers/mono.svg", media_duration: 172 },
+];
+const track = (i, pos) => ({ ...TRACKS[i], media_position: pos, media_position_updated_at: ago(0), app_name: "Demo Music" });
+
+const states = {
+  "media_player.living_room": player("playing", { friendly_name: "Living Room", ...track(0, 63), _i: 0 }),
+  "media_player.kitchen": player("paused", { friendly_name: "Kitchen", ...track(1, 120) }),
+  "media_player.bedroom": player("idle", { friendly_name: "Bedroom" }),
+  "media_player.radio": player("playing", { friendly_name: "Radio", media_title: "Morning Programme", media_artist: "Example FM", source: "Tuner", supported_features: 1 | 16384 | 4 }),
+  "media_player.den": player("playing", { friendly_name: "Den", ...track(3, 20) }),
+  "media_player.study": player("playing", { friendly_name: "Study", ...track(4, 95) }),
+  "media_player.patio": player("playing", { friendly_name: "Patio", ...track(2, 40) }),
+  "media_player.garage": player("unavailable", { friendly_name: "Garage" }),
+  "sensor.cover_palette": { state: "ok", attributes: { rgb_color: [255, 190, 80], rgb_color2: [240, 100, 150], rgb_color3: [150, 120, 240] } },
+};
+
+const cards = [];
+const log = document.getElementById("log");
+function push() {
+  const hass = { states: { ...states }, callService, hassUrl: (p) => p };
+  for (const c of cards) c.hass = hass;
+}
+function callService(domain, service, data) {
+  log.textContent = `callService ${domain}.${service} ${JSON.stringify(data)}`;
+  const st = states[data.entity_id];
+  const a = { ...st.attributes };
+  let state = st.state;
+  const elapsed = state === "playing" ? (Date.now() - new Date(a.media_position_updated_at)) / 1000 : 0;
+  if (service === "media_play_pause") {
+    a.media_position = (a.media_position || 0) + elapsed;
+    a.media_position_updated_at = ago(0);
+    state = state === "playing" ? "paused" : "playing";
+  } else if (service === "media_next_track" || service === "media_previous_track") {
+    const i = ((a._i ?? TRACKS.findIndex((t) => t.media_title === a.media_title)) + (service === "media_next_track" ? 1 : TRACKS.length - 1)) % TRACKS.length;
+    Object.assign(a, track(i, 0), { _i: i });
+  } else if (service === "media_seek") {
+    a.media_position = data.seek_position;
+    a.media_position_updated_at = ago(0);
+  } else if (service === "volume_set") {
+    a.volume_level = data.volume_level;
+  } else if (service === "volume_mute") {
+    a.is_volume_muted = data.is_volume_muted;
+  }
+  states[data.entity_id] = { state, attributes: a };
+  push();
+}
+
+const grid = document.getElementById("grid");
+function add(caption, config, withEditor) {
+  const fig = document.createElement("figure");
+  fig.innerHTML = `<figcaption></figcaption>`;
+  fig.firstChild.textContent = caption;
+  const card = document.createElement("album-glow-card");
+  card.setConfig({ type: "custom:album-glow-card", ...config });
+  fig.append(card);
+  grid.append(fig);
+  cards.push(card);
+  if (withEditor) grid.append(editorFor(card, config));
+  return card;
+}
+
+// Stand-in for Home Assistant's form editor: draws the card's own schema
+// with plain inputs and calls setConfig on every change.
+function editorFor(card, config) {
+  const form = customElements.get("album-glow-card").getConfigForm();
+  const wrap = document.createElement("figure");
+  wrap.innerHTML = `<figcaption>Editor stand-in for the first card</figcaption><div class="editor"></div><pre></pre>`;
+  const box = wrap.querySelector(".editor");
+  const out = wrap.querySelector("pre");
+  const apply = () => {
+    card.setConfig({ type: "custom:album-glow-card", ...config });
+    out.textContent = JSON.stringify(config, null, 1);
+  };
+  const field = (f, parent) => {
+    if (f.type === "grid") {
+      const cols = document.createElement("div");
+      cols.className = "cols";
+      f.schema.forEach((sub) => field(sub, cols));
+      parent.append(cols);
+      return;
+    }
+    const kind = Object.keys(f.selector)[0];
+    const opts = f.selector[kind];
+    const label = document.createElement("label");
+    const text = document.createElement("span");
+    text.textContent = form.computeLabel(f);
+    let input;
+    const set = (v) => {
+      if (v === "" || v === undefined) delete config[f.name]; else config[f.name] = v;
+      apply();
+    };
+    if (kind === "boolean") {
+      label.className = "check";
+      input = Object.assign(document.createElement("input"), { type: "checkbox", checked: config[f.name] ?? (f.name !== "compact" && f.name !== "show_volume") });
+      input.onchange = () => set(input.checked);
+      label.append(input, text);
+    } else if (kind === "entity") {
+      input = document.createElement("select");
+      const ids = Object.keys(states).filter((id) => id.startsWith(opts.domain + "."));
+      for (const id of f.required ? ids : ["", ...ids]) input.add(new Option(id || "(none)", id));
+      input.value = config[f.name] || "";
+      input.onchange = () => set(input.value);
+      label.append(text, input);
+    } else if (kind === "number") {
+      input = Object.assign(document.createElement("input"), { type: "range", min: opts.min, max: opts.max, step: opts.step, value: config[f.name] ?? (f.name === "blur" ? 36 : 0.45) });
+      input.oninput = () => set(Number(input.value));
+      label.append(text, input);
+    } else if (kind === "color_rgb") {
+      input = Object.assign(document.createElement("input"), { type: "color", value: "#82aaff" });
+      input.oninput = () => set([1, 3, 5].map((i) => parseInt(input.value.slice(i, i + 2), 16)));
+      label.append(text, input);
+    }
+    input.dataset.field = f.name;
+    const help = form.computeHelper(f);
+    if (help) label.append(Object.assign(document.createElement("small"), { textContent: help }));
+    parent.append(label);
+  };
+  form.schema.forEach((f) => field(f, box));
+  out.textContent = JSON.stringify(config, null, 1);
+  return wrap;
+}
+
+// ?shot shows a few cards only, for taking the README screenshot.
+const shot = location.search.includes("shot");
+let first;
+if (shot) {
+  document.querySelectorAll("h1, p.lead, #log").forEach((n) => n.remove());
+  grid.style.cssText = "grid-template-columns: repeat(3, 300px); justify-content: center";
+  states["media_player.patio"].attributes.app_name = "Demo Music";
+  const build = () => {
+    first = add("", { entity: "media_player.living_room" });
+    add("", { entity: "media_player.kitchen", show_volume: true });
+    const column = document.createElement("div");
+    column.style.cssText = "display: grid; gap: 20px";
+    grid.append(column);
+    for (const config of [
+      { entity: "media_player.patio", compact: true },
+      { entity: "media_player.den", compact: true },
+    ]) column.append(add("", config).parentNode);
+  };
+  build();
+  // Build again once the colours are cached, so the capture has no
+  // half-finished colour transitions in it.
+  setTimeout(() => {
+    grid.replaceChildren();
+    cards.length = 0;
+    build();
+    push();
+  }, 1500);
+} else {
+  first = add("Playing, three colours", { entity: "media_player.living_room" }, true);
+  add("Paused", { entity: "media_player.kitchen" });
+  add("Idle", { entity: "media_player.bedroom" });
+  add("No artwork, play/pause only", { entity: "media_player.radio", show_volume: true });
+  add("Black cover with pink specks (specks ignored), volume", { entity: "media_player.den", show_volume: true });
+  add("Greyscale cover (neutral tint)", { entity: "media_player.study" });
+  add("Compact", { entity: "media_player.patio", compact: true });
+  add("Compact, no artwork", { entity: "media_player.radio", compact: true });
+  add("Compact with volume, no swatches or source", { entity: "media_player.kitchen", compact: true, show_volume: true, show_swatches: false, show_source: false });
+  add("palette_entity: colours from a sensor", { entity: "media_player.study", palette_entity: "sensor.cover_palette" });
+  add("Unavailable", { entity: "media_player.garage" });
+  add("Entity not found", { entity: "media_player.nope" });
+  add("Blur 0, darkness 0.2, no progress or controls", { entity: "media_player.patio", blur: 0, darkness: 0.2, show_progress: false, show_controls: false });
+}
+push();
+
+// Drop an image on the page to see it on the first card.
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (!file || !file.type.startsWith("image/")) return;
+  const id = first._config.entity;
+  states[id] = { ...states[id], attributes: { ...states[id].attributes, entity_picture: URL.createObjectURL(file), media_title: file.name, media_album_name: "" } };
+  push();
+});
+window.demo = { states, push, cards };
+</script>
+</body>
+</html>
