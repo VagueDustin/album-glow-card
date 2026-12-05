@@ -2,12 +2,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULTS, normalizeConfig, arrangePalette, rgbToHls, toOklab,
+  DEFAULTS, normalizeConfig, arrangePalette, readable, TEXT_L_MIN, rgbToHls, toOklab,
   editorForm, editorData, editorConfig, bustUrl, coverAddress,
 } from "../album-glow-card.js";
 
 const RED = [217, 83, 79], BLUE = [75, 134, 220], GREEN = [92, 204, 121];
 const lightness = (rgb) => rgbToHls(...rgb.map((v) => v / 255))[1];
+const hue = (rgb) => rgbToHls(...rgb.map((v) => v / 255))[0] * 360;
+const colorsOf = ({ c1, c2, c3, dots }) => ({ c1, c2, c3, dots });
+// WCAG contrast ratio of two sRGB colours.
+const luminance = (rgb) => {
+  const lin = rgb.map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+};
+const contrast = (x, y) => {
+  const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p);
+  return (hi + 0.05) / (lo + 0.05);
+};
 
 test("normalizeConfig fills defaults", () => {
   const c = normalizeConfig({ entity: "media_player.x" });
@@ -40,12 +51,12 @@ test("normalizeConfig replaces bad values with defaults and clamps numbers", () 
 });
 
 test("arrangePalette keeps the picked order by default", () => {
-  assert.deepEqual(arrangePalette([RED, BLUE, GREEN]), { c1: RED, c2: BLUE, c3: GREEN, dots: 3 });
+  assert.deepEqual(colorsOf(arrangePalette([RED, BLUE, GREEN])), { c1: RED, c2: BLUE, c3: GREEN, dots: 3 });
 });
 
 test("arrangePalette: accent moves that colour to the front", () => {
-  assert.deepEqual(arrangePalette([RED, BLUE, GREEN], { accent: "secondary" }), { c1: BLUE, c2: RED, c3: GREEN, dots: 3 });
-  assert.deepEqual(arrangePalette([RED, BLUE, GREEN], { accent: "tertiary" }), { c1: GREEN, c2: RED, c3: BLUE, dots: 3 });
+  assert.deepEqual(colorsOf(arrangePalette([RED, BLUE, GREEN], { accent: "secondary" })), { c1: BLUE, c2: RED, c3: GREEN, dots: 3 });
+  assert.deepEqual(colorsOf(arrangePalette([RED, BLUE, GREEN], { accent: "tertiary" })), { c1: GREEN, c2: RED, c3: BLUE, dots: 3 });
 });
 
 test("arrangePalette: accent falls back when the cover has fewer colours", () => {
@@ -84,6 +95,35 @@ test("arrangePalette: light theme darkens every colour to read on a pale card", 
   assert.ok(p.c2[0] > p.c2[2] && p.c2[1] > p.c2[2], `yellow keeps its hue, got ${p.c2}`);
   const neutral = arrangePalette([[199, 199, 199]], { light: true, neutral: true });
   assert.ok(toOklab(...neutral.c1)[0] <= 0.54);
+});
+
+test("readable: a dark colour is lifted to read on the dark card, keeping its hue", () => {
+  const deepRed = [154, 18, 1]; // colour 2 of an all-red cover
+  const text = readable(deepRed);
+  assert.ok(Math.abs(toOklab(...text)[0] - TEXT_L_MIN) < 0.01, `lifted to ${text}`);
+  assert.ok(Math.abs(hue(text) - hue(deepRed)) < 10, `hue kept, got ${text}`);
+  assert.ok(text[0] > text[1] + 80, `still red, got ${text}`);
+  const floor = [12, 12, 16];
+  assert.ok(contrast(deepRed, floor) < 3, "the deep red alone is too dark");
+  assert.ok(contrast(text, floor) >= 4.5, `contrast ${contrast(text, floor)}`);
+  // Every hue, even deep blue, ends up readable.
+  for (const c of [[10, 20, 140], [60, 0, 90], [0, 70, 30], [90, 60, 0]]) {
+    assert.ok(contrast(readable(c), floor) >= 4.5, `${c} -> ${readable(c)}`);
+  }
+  // Colours light enough already are left alone.
+  for (const c of [[246, 109, 103], [255, 255, 255], [205, 221, 255]]) assert.deepEqual(readable(c), c);
+});
+
+test("arrangePalette: text colours are guarded on the dark theme only", () => {
+  const PALE = [240, 180, 170], DEEP = [154, 18, 1];
+  const dark = arrangePalette([PALE, DEEP]);
+  assert.deepEqual(dark.c2, DEEP, "the swatch, glow and bar keep the true colour");
+  assert.notDeepEqual(dark.text2, DEEP);
+  assert.ok(toOklab(...dark.text2)[0] >= TEXT_L_MIN - 0.01);
+  assert.deepEqual(dark.text1, PALE, "a light colour is left as it is");
+  const light = arrangePalette([PALE, DEEP], { light: true });
+  assert.deepEqual([light.text1, light.text2], [light.c1, light.c2], "the light theme's inked colours stay");
+  assert.ok(toOklab(...light.text2)[0] <= 0.54);
 });
 
 test("editorData: a bare config shows every default, not blanks", () => {

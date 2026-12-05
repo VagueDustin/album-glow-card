@@ -23,7 +23,7 @@
 
 <br>
 
-A blurred copy of the cover sits behind the card. The artist line, source pill, progress bar, play button and swatches use up to three colours picked from the art. The picking happens in the browser, so there is nothing to set up beyond the card itself.
+A blurred copy of the cover sits behind the card. The artist and album lines, progress bar, play button, glow and swatches use up to three colours picked from the art. The picking happens in the browser, so there is nothing to set up beyond the card itself.
 
 ## Features
 
@@ -265,7 +265,7 @@ If you already work out cover colours on the server, for example to drive lights
 | `rgb_color2` | `[r, g, b]`, the second colour. Optional. |
 | `rgb_color3` | `[r, g, b]`, the third colour. Optional. |
 
-The colours are used as given. If `rgb_color` is missing, the card uses `fallback_color`.
+The colours are used as given, except that text drawn in a colour too dark to read is lightened (see [Text](#how-the-colours-are-picked)). If `rgb_color` is missing, the card uses `fallback_color`.
 
 ### Cover from somewhere else
 
@@ -311,8 +311,11 @@ Two fallbacks follow:
 
 - **Dark covers.** If no colour is found, the card looks once more with a lower lightness cut, so deep navy and purple covers still get their colour.
 - **Black, white and grey covers.** If that finds nothing either, the card uses a light neutral tint that keeps the cover's warm or cool lean.
+- **Covers with one colour.** The second colour is the cover's own neutral tone when lit greys or whites cover at least 2% of it, such as the silver on a black, silver and red cover. Otherwise it is a deeper shade of the one colour, so an all-red cover gets a dark red, not a white it doesn't have.
 
 Picked colours are then adjusted to stay readable on the dark card: lightness is kept between 0.58 and 0.82, and saturation at 0.45 or more (HLS).
+
+**Text.** The source pill and the playing state are drawn in white (dark grey on the light theme), so they read on any cover. The artist and album lines keep the cover's colours, but on the dark theme a colour darker than Oklab lightness 0.70 is lightened to that for the text, with its hue unchanged. That gives at least 4.5:1 contrast. The swatches, glow, progress bar and play button keep the colour as it is.
 
 **Cost.** The cover is read at up to 640 pixels a side. Picking takes roughly 20 to 60 ms on a desktop and runs in short slices, so the page stays responsive. Results are cached by image URL, so the picker runs once per cover, not on every state update. A given cover always gives the same colours.
 

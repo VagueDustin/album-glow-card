@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <!-- one hue only, deep to bright, with no greys: the case where colour 2
+       used to fall back to a white the cover does not have -->
+  <defs>
+    <radialGradient id="g" cx="50%" cy="42%" r="70%">
+      <stop offset="0" stop-color="#e0200c"/>
+      <stop offset="0.55" stop-color="#9a1201"/>
+      <stop offset="1" stop-color="#4a0700"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="640" fill="url(#g)"/>
+  <g fill="none" stroke="#ff3b1f" stroke-width="6">
+    <circle cx="320" cy="270" r="150"/>
+    <circle cx="320" cy="270" r="96"/>
+  </g>
+  <path d="M320 150 L350 270 L320 390 L290 270 Z" fill="#c81a06"/>
+  <rect x="160" y="500" width="320" height="10" fill="#7d0f01"/>
+</svg>

@@ -3,7 +3,7 @@
  * ---------------
  * A now-playing card for Home Assistant that takes its colours from the album
  * cover: a blurred copy of the cover sits behind the card, and the artist
- * line, source pill, progress bar, play button and swatches use up to three
+ * and album lines, progress bar, play button and swatches use up to three
  * colours picked from it.
  *
  * One file, no dependencies, no build step. The first half is the colour
@@ -13,7 +13,7 @@
  * https://github.com/VagueDustin/album-glow-card
  */
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.1";
 
 /* ======================================================================== *
  *  Colour picker
@@ -79,6 +79,15 @@ export const TUNING = Object.freeze({
   NEUTRAL_LIT: 0.35,
   NEUTRAL_RANGE: 0.18,
   NEUTRAL_SIDE: 96,
+  // A cover with one colour: the second is its neutral tone only when lit
+  // neutral pixels cover this share of it (the silver of a black, silver and
+  // red cover). Otherwise it is a deeper shade of the one hue: this
+  // percentile of the lightness of that hue's pixels, at least SECOND_SHADE_GAP
+  // below the first colour and never under SECOND_SHADE_MIN_L.
+  SECOND_NEUTRAL_MIN_SHARE: 0.02,
+  SECOND_SHADE_PCT: 0.25,
+  SECOND_SHADE_GAP: 0.15,
+  SECOND_SHADE_MIN_L: 0.28,
 });
 
 // sRGB -> linear light for every 8-bit value, built once.
@@ -418,17 +427,54 @@ function neutralTint(image, neutralOnly) {
   return rgbToHls(r / count, g / count, b / count);
 }
 
+/*
+ * The second colour of a cover with only one: null when the cover has
+ * enough lit neutral pixels for its neutral tone to stand in, else a deeper
+ * shade of the first colour's hue. Without this a single-hue cover (all red,
+ * say) got plain light grey, a white the cover does not have.
+ *   h, l, s  the first colour as shown, after flooring (HLS, 0-1)
+ */
+function oneHueSecond(image, h, l, s) {
+  const T = TUNING;
+  const { data, width, height } = image;
+  const step = Math.max(1, Math.floor(Math.max(width, height) / T.NEUTRAL_SIDE));
+  let seen = 0, neutral = 0;
+  const lights = [];
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      seen++;
+      const p = (y * width + x) * 4;
+      const pr = data[p] / 255, pg = data[p + 1] / 255, pb = data[p + 2] / 255;
+      const max = Math.max(pr, pg, pb), range = max - Math.min(pr, pg, pb);
+      if (range < T.NEUTRAL_RANGE) {
+        if (max >= T.NEUTRAL_LIT) neutral++;
+        continue;
+      }
+      const [ph, pl] = rgbToHls(pr, pg, pb);
+      if (hueGap(ph * 360, h * 360) < T.MERGE_HUE) lights.push(pl);
+    }
+  }
+  if (neutral >= seen * T.SECOND_NEUTRAL_MIN_SHARE) return null;
+  let shade = l - T.SECOND_SHADE_GAP;
+  if (lights.length) {
+    lights.sort((x, y) => x - y);
+    shade = Math.min(shade, lights[Math.floor(lights.length * T.SECOND_SHADE_PCT)]);
+  }
+  // Not floored to ACCENT_L_MIN: it is meant to be deep. Text drawn in it
+  // is lifted by the card instead (readable()).
+  return to255(hlsToRgb(h, Math.max(shade, T.SECOND_SHADE_MIN_L), s));
+}
+
 const to255 = (rgb) => rgb.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255));
 
-// A picked colour, floored so washed-out or dark art still reads on the card.
-function floored([h, l, s]) {
+// A picked colour's HLS, floored so washed-out or dark art still reads on
+// the card.
+function flooredHls([h, l, s]) {
   const T = TUNING;
-  return to255(hlsToRgb(
-    h,
-    Math.min(Math.max(l, T.ACCENT_L_MIN), T.ACCENT_L_MAX),
-    Math.max(s, T.ACCENT_S_MIN),
-  ));
+  return [h, Math.min(Math.max(l, T.ACCENT_L_MIN), T.ACCENT_L_MAX), Math.max(s, T.ACCENT_S_MIN)];
 }
+
+const floored = (hls) => to255(hlsToRgb(...flooredHls(hls)));
 
 function* paletteSteps(image, raw) {
   const T = TUNING;
@@ -452,9 +498,15 @@ function* paletteSteps(image, raw) {
   if (picked[1]) {
     colors.push(floored(picked[1]));
   } else {
-    // One colour only: the second is the cover's neutral tone.
-    const [h, , s] = neutralTint(image, true);
-    colors.push(to255(hlsToRgb(h, T.NEUTRAL_L, s)));
+    // One colour only: the second is the cover's neutral tone if it has one,
+    // else a deeper shade of the same hue.
+    const shade = oneHueSecond(image, ...flooredHls(picked[0]));
+    if (shade) {
+      colors.push(shade);
+    } else {
+      const [h, , s] = neutralTint(image, true);
+      colors.push(to255(hlsToRgb(h, T.NEUTRAL_L, s)));
+    }
   }
   if (picked[2]) colors.push(floored(picked[2]));
   return { colors, neutral: false };
@@ -619,6 +671,7 @@ const STYLE = `
     display: block; position: relative; overflow: hidden; isolation: isolate;
     border-radius: var(--ha-card-border-radius, 16px);
     --c1: 130, 170, 255; --c2: 205, 221, 255; --c3: 205, 221, 255;
+    --c1-text: var(--c1); --c2-text: var(--c2);
     --ink: 255, 255, 255; --on-accent: #14141a; --base: #16171c;
     --floor: 12, 12, 16; --floor-top: 0.35; --floor-bottom: 0.78; --tint: 0.38;
     --blur: 36px; --dim: 0.55; --glow: 0.5; --cover-radius: 12px; --cover-size: 84px;
@@ -656,13 +709,13 @@ const STYLE = `
     display: inline-flex; align-items: center; gap: 6px; min-width: 0;
     padding: 4px 10px; border-radius: 999px; font-size: 12px; line-height: 18px;
     background: rgba(var(--c1), 0.22); border: 1px solid rgba(var(--c1), 0.4);
-    color: rgb(var(--c2));
+    color: rgb(var(--ink));
   }
   .pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill svg, .status svg { width: 14px; height: 14px; }
   .status {
     display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto;
-    font-size: 12px; color: rgb(var(--c1)); text-transform: capitalize;
+    font-size: 12px; color: rgb(var(--ink)); text-transform: capitalize;
   }
 
   .main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -675,7 +728,7 @@ const STYLE = `
   }
   .light .cover, .light .noart { box-shadow: 0 10px 36px -6px rgba(var(--c1), 0.5), 0 2px 8px rgba(0, 0, 0, 0.2); }
   .cover { object-fit: cover; }
-  .noart { display: grid; place-items: center; color: rgba(var(--c2), 0.7); }
+  .noart { display: grid; place-items: center; color: rgba(var(--c2-text), 0.7); }
   .noart svg { width: 40%; height: 40%; }
   .clickable .cover, .clickable .noart { cursor: pointer; }
   .paused .cover, .paused .noart { opacity: 0.8; }
@@ -686,11 +739,11 @@ const STYLE = `
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   }
   .artist {
-    margin-top: 2px; font-size: 15px; font-weight: 600; color: rgb(var(--c1)); transition: color 0.6s ease;
+    margin-top: 2px; font-size: 15px; font-weight: 600; color: rgb(var(--c1-text)); transition: color 0.6s ease;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .album {
-    margin-top: 3px; font-size: 13px; color: rgba(var(--c2), 0.92);
+    margin-top: 3px; font-size: 13px; color: rgba(var(--c2-text), 0.92);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
 
@@ -716,7 +769,7 @@ const STYLE = `
   button.primary:hover { background: rgb(var(--c1)); filter: brightness(1.1); }
   button.extra { width: 32px; height: 32px; color: rgba(var(--ink), 0.55); }
   button.extra svg { width: 20px; height: 20px; }
-  button.extra.active { color: rgb(var(--c1)); }
+  button.extra.active { color: rgb(var(--c1-text)); }
 
   .volume { display: flex; align-items: center; gap: 8px; }
   .volume button { width: 32px; height: 32px; }
@@ -927,13 +980,56 @@ function inked(rgb) {
   return to255(fromOklab(Math.min(Math.max(L, 0.36), 0.52), a, b));
 }
 
+// Oklab lightness a colour needs to read as 12-15px text on the dark card.
+// 0.70 gives at least 6.5:1 on the card's floor and about 4.5:1 or better
+// where a saturated cover of the same hue shows through it.
+export const TEXT_L_MIN = 0.7;
+
+// True when Oklab [L, a, b] is inside the sRGB gamut.
+function inGamut(L, a, b) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].every((c) => c >= -1e-4 && c <= 1 + 1e-4);
+}
+
+/**
+ * A colour made safe to use as text on the dark card: lifted to Oklab
+ * lightness TEXT_L_MIN when it is darker, keeping its hue. Chroma is kept
+ * too, or cut only as far as needed to stay in gamut (clipping instead would
+ * shift the hue and lose the lift). Colours already light enough are
+ * returned as they are.
+ */
+export function readable(rgb) {
+  const [L, a, b] = toOklab(...rgb.map(Math.round));
+  if (L >= TEXT_L_MIN) return rgb;
+  let keep = 1;
+  if (!inGamut(TEXT_L_MIN, a, b)) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2;
+      if (inGamut(TEXT_L_MIN, a * mid, b * mid)) lo = mid;
+      else hi = mid;
+    }
+    keep = lo;
+  }
+  return to255(fromOklab(TEXT_L_MIN, a * keep, b * keep));
+}
+
 /**
  * Turns a list of one to three colours into what the card paints with.
  *   accent   which of them leads: "primary", "secondary" or "tertiary"
  *   neutral  the colours are a black, white or grey cover's tint
  *   light    the card is on its light theme
- * Returns { c1, c2, c3, dots }: c3 is null when there is no third colour,
- * and dots is how many distinct colours there are to show as swatches.
+ * Returns { c1, c2, c3, dots, text1, text2 }: c3 is null when there is no
+ * third colour, dots is how many distinct colours there are to show as
+ * swatches, and text1 and text2 are c1 and c2 as the card draws text in
+ * them, lifted where they would be too dark to read on the dark theme (the
+ * light theme's colours are already darkened for text, so they stay).
  */
 export function arrangePalette(colors, { accent = "primary", neutral = false, light = false } = {}) {
   const list = colors.slice(0, 3);
@@ -950,7 +1046,8 @@ export function arrangePalette(colors, { accent = "primary", neutral = false, li
   // With one colour, a paler copy stands in for the text that uses the second.
   c2 = c2 || toward(c1, 255, 0.6);
   if (light) [c1, c2, c3] = [c1, c2, c3].map((c) => c && inked(c));
-  return { c1, c2, c3: c3 || null, dots };
+  const text = light ? (c) => c : readable;
+  return { c1, c2, c3: c3 || null, dots, text1: text(c1), text2: text(c2) };
 }
 
 // Under Node (the picker tests) there is no HTMLElement; the card class is
@@ -1404,6 +1501,8 @@ class AlbumGlowCard extends ElementBase {
     css.setProperty("--c1", p.c1.join(", "));
     css.setProperty("--c2", p.c2.join(", "));
     css.setProperty("--c3", (p.c3 || p.c2).join(", "));
+    css.setProperty("--c1-text", p.text1.join(", "));
+    css.setProperty("--c2-text", p.text2.join(", "));
     css.setProperty("--blur", `${c.blur}px`);
     // The backdrop is dimmed on the dark theme and lifted on the light one.
     css.setProperty("--dim", String(m.light ? 1 + c.darkness * 0.4 : 1 - c.darkness));
