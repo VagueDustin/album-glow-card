@@ -113,6 +113,58 @@ test("one-colour cover: the second colour is its neutral tone", () => {
   assert.ok(s < 0.15, `second should be the silver, got ${colors[1]}`);
 });
 
+test("one-hue cover with no greys: the second colour is a deeper shade, not white", () => {
+  // All red, from deep to bright, as on an all-red album cover.
+  const img = cover(320, (x, y) => {
+    const n = noise(x, y);
+    return y < 120 ? [200 + Math.round(n * 30), 20, 10] : [120 + Math.round(n * 60), 10, 0];
+  });
+  const { colors, neutral } = pickPalette(img);
+  assert.equal(neutral, false);
+  assert.equal(colors.length, 2);
+  assert.ok(hueNear(colors[0], 0) && hueNear(colors[1], 0), `both should be red, got ${JSON.stringify(colors)}`);
+  const [, l1] = rgbToHls(...colors[0].map((v) => v / 255));
+  const [, l2, s2] = rgbToHls(...colors[1].map((v) => v / 255));
+  assert.ok(s2 > 0.4, `second should not be grey, got ${colors[1]}`);
+  assert.ok(l2 <= l1 - TUNING.SECOND_SHADE_GAP + 0.01, `second ${colors[1]} should be deeper than ${colors[0]}`);
+  assert.ok(l2 >= TUNING.SECOND_SHADE_MIN_L - 0.01, `but not black, got ${colors[1]}`);
+});
+
+test("one-hue cover on black: a few grey specks still do not make it white", () => {
+  // Red on black with a thin grey rule: lit greys well under 2% of the cover.
+  const img = cover(320, (x, y) => {
+    if (y === 300) return [180, 180, 180];
+    return inCircle(x, y, 160, 150, 100) ? [210, 30, 25] : [5, 5, 5];
+  });
+  const { colors } = pickPalette(img);
+  assert.equal(colors.length, 2);
+  const [, , s] = rgbToHls(...colors[1].map((v) => v / 255));
+  assert.ok(hueNear(colors[1], 0) && s > 0.4, `second should be a red shade, got ${colors[1]}`);
+});
+
+test("black, silver and red cover: the second colour is still the silver", () => {
+  // Mostly black, a silver band (about 6% of the cover) and a red disc.
+  const img = cover(320, (x, y) => {
+    if (y >= 280 && y < 300) return [192, 192, 198];
+    return inCircle(x, y, 160, 140, 90) ? [200, 25, 30] : [8, 8, 10];
+  });
+  const { colors } = pickPalette(img);
+  assert.equal(colors.length, 2);
+  assert.ok(hueNear(colors[0], 0));
+  const [, l, s] = rgbToHls(...colors[1].map((v) => v / 255));
+  assert.ok(s < 0.15 && l > 0.6, `second should be the silver, got ${colors[1]}`);
+});
+
+test("two-colour cover: the second colour is the other hue, as before", () => {
+  const img = cover(320, (x) => (x < 180 ? [200, 30, 30] : [30, 60, 210]));
+  const { colors } = pickPalette(img);
+  assert.equal(colors.length, 2);
+  assert.ok(hueNear(colors[0], 0), `first should be red, got ${colors[0]}`);
+  assert.ok(hueNear(colors[1], 228, 25), `second should be blue, got ${colors[1]}`);
+  const [, l, s] = rgbToHls(...colors[1].map((v) => v / 255));
+  assert.ok(l >= TUNING.ACCENT_L_MIN - 0.01 && s >= TUNING.ACCENT_S_MIN - 0.02, "and floored as usual");
+});
+
 test("accents are floored to read on a dark card", () => {
   // A dark purple and a muddy olive: both too dark and dull as they are.
   const img = cover(320, (x) => (x < 160 ? [90, 30, 140] : [110, 120, 50]));

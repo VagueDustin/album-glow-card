@@ -1,6 +1,6 @@
 {
   "name": "album-glow-card",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Home Assistant now-playing card with a blurred cover backdrop and accents picked from the album art.",
   "type": "module",
   "private": true,

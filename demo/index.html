@@ -43,6 +43,7 @@ const TRACKS = [
   { media_title: "Golden Hour, Slowly", media_artist: "Pilar Vance", media_album_name: "Dusk Tapes", entity_picture: "covers/dusk.svg", media_duration: 188 },
   { media_title: "Coal Heart", media_artist: "Ash & Iron", media_album_name: "Ember", entity_picture: "covers/ember.svg", media_duration: 305 },
   { media_title: "Halftone", media_artist: "Grey Meridian", media_album_name: "Mono", entity_picture: "covers/mono.svg", media_duration: 172 },
+  { media_title: "Afterglow in Red", media_artist: "Signal Choir", media_album_name: "Crimson Hours", entity_picture: "covers/crimson.svg", media_duration: 236 },
 ];
 const track = (i, pos) => ({ ...TRACKS[i], media_position: pos, media_position_updated_at: ago(0), app_name: "Demo Music" });
 
@@ -56,7 +57,10 @@ const states = {
   "media_player.patio": player("playing", { friendly_name: "Patio", ...track(2, 40) }),
   "media_player.garage": player("unavailable", { friendly_name: "Garage" }),
   "media_player.attic": player("playing", { friendly_name: "Attic", ...track(2, 12), media_title: "A Very Long Song Title That Goes On and On (Extended Anniversary Remaster, Live at the Old Observatory)", media_artist: "The Exceptionally Long-Named Orchestra of Somewhere, featuring Several Guests", media_album_name: "An Album Whose Name Also Will Not Fit on One Line of a Card" }),
+  "media_player.office": player("playing", { friendly_name: "Office", ...track(5, 80) }),
   "image.cover": { state: "2026-01-01T00:00:00", attributes: { entity_picture: "covers/dusk.svg?token=demo" } },
+  // A palette sensor on a one-hue cover: a deep second colour.
+  "sensor.red_palette": { state: "ok", attributes: { rgb_color: [232, 60, 40], rgb_color2: [154, 18, 1] } },
   "sensor.cover_palette": { state: "ok", attributes: { rgb_color: [255, 190, 80], rgb_color2: [240, 100, 150], rgb_color3: [150, 120, 240] } },
 };
 
@@ -218,6 +222,12 @@ if (shot !== null) {
       [{ entity: "media_player.bedroom" }, { entity: "media_player.garage" }],
       { entity: "media_player.radio", layout: "compact" },
     ],
+    // One hue, no greys: the text must still read on both themes.
+    red: [
+      { entity: "media_player.office" },
+      { entity: "media_player.office", theme: "light" },
+      [{ entity: "media_player.office", layout: "compact", palette_entity: "sensor.red_palette", show_shuffle_repeat: true }, { entity: "media_player.office", layout: "mini" }, { entity: "media_player.office", layout: "compact", theme: "light", palette_entity: "sensor.red_palette" }],
+    ],
     // Your own track: put track.json (media_player attributes) and its cover
     // in demo/local/, which git ignores.
     real: [
@@ -264,6 +274,9 @@ if (shot !== null) {
   add("Mini, no artwork", { entity: "media_player.radio", layout: "mini" });
   add("Mini, idle", { entity: "media_player.bedroom", layout: "mini" });
   add("Light theme", { entity: "media_player.patio", theme: "light", show_volume: true, show_shuffle_repeat: true });
+  add("All-red cover: one hue, no greys", { entity: "media_player.office" });
+  add("All-red cover, light theme", { entity: "media_player.office", theme: "light" });
+  add("palette_entity with a deep second colour", { entity: "media_player.office", palette_entity: "sensor.red_palette", layout: "compact" });
   add("Light theme, compact, greyscale cover", { entity: "media_player.study", theme: "light", layout: "compact" });
   add("Light theme, mini", { entity: "media_player.kitchen", theme: "light", layout: "mini" });
   add("Shuffle and repeat, accent: secondary", { entity: "media_player.living_room", show_shuffle_repeat: true, accent: "secondary" });
